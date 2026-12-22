@@ -1,0 +1,63 @@
+using System.ComponentModel;
+using System.Text.Json;
+using static ProjectFiles;
+
+try
+{
+    return args switch
+    {
+        ["init", .. var options] => ProjectSetup.Init(options),
+        ["update"] => ProjectSetup.Update(dryRun: false),
+        ["update", "--dry-run"] => ProjectSetup.Update(dryRun: true),
+        ["kb", "path"] => PrintKbPath(),
+        ["kb", "search", var query] when !string.IsNullOrWhiteSpace(query) => Search(query),
+        [] or ["--help"] or ["-h"] => Usage(Console.Out, 0),
+        _ => Usage(Console.Error, 2)
+    };
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or JsonException)
+{
+    Console.Error.WriteLine($"devkit: {error.Message}");
+    return 1;
+}
+
+static int PrintKbPath()
+{
+    var root = RequireGitRoot();
+    Console.WriteLine(ConfiguredKbPath(root) ?? "kb");
+    return 0;
+}
+
+static int Search(string query)
+{
+    var root = RequireGitRoot();
+    var relativeKb = ConfiguredKbPath(root) ?? ResolveKbPath(root, "kb");
+    var kb = Path.Combine(root, relativeKb);
+    if (!Directory.Exists(kb))
+        throw new IOException($"KB directory '{relativeKb}' not found. Run devkit init at the checkout root.");
+
+    var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+    foreach (var file in Directory.EnumerateFiles(kb, "*", options))
+    {
+        if (!Path.GetExtension(file).Equals(".md", StringComparison.OrdinalIgnoreCase))
+            continue;
+        var lineNumber = 0;
+        string? relativePath = null;
+        foreach (var line in File.ReadLines(file))
+        {
+            ++lineNumber;
+            if (line.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                relativePath ??= RelativePath(root, file);
+                Console.WriteLine($"{relativePath}:{lineNumber}: {line.Trim()}");
+            }
+        }
+    }
+    return 0;
+}
+
+static int Usage(TextWriter output, int exitCode)
+{
+    output.WriteLine(ProjectSetup.Usage + "\n  devkit update [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
+    return exitCode;
+}
