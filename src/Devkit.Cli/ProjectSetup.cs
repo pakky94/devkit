@@ -1,20 +1,18 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Spectre.Console;
+using static ManagedAssets;
 using static ProjectFiles;
 
 internal static class ProjectSetup
 {
     internal const string Usage = "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--dry-run]";
     private const string ManifestPath = ".devkit/project.json";
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private const string OpenCodeAgentTarget = ".opencode/agents/" + GlobalAgents.KbManager + ".md";
     private static readonly Asset[] Assets =
     [
         new("AGENTS.md", "templates/AGENTS.md", KnowledgeBase: true, ManagedBlock: true),
         new(".agents/skills/devkit-kb/SKILL.md", "skills/devkit-kb/SKILL.md", KnowledgeBase: true),
-        new(".opencode/agents/kb-manager.md", "agents/kb-manager.md", KnowledgeBase: false)
+        new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource, KnowledgeBase: false)
     ];
 
     internal static int Init(string[] options)
@@ -55,7 +53,7 @@ internal static class ProjectSetup
             throw new IOException($"Initialize at the Git checkout root: {gitRoot}");
 
         var manifestFile = FileTarget(root, ManifestPath);
-        var (existing, manifestText) = ReadManifest(manifestFile);
+        var (existing, manifestText) = ReadManifest<Manifest>(manifestFile);
         if (interactive)
         {
             const string kbChoice = "Markdown knowledge base (with KB skill)";
@@ -71,6 +69,15 @@ internal static class ProjectSetup
             var chosen = AnsiConsole.Prompt(prompt);
             includeKb = chosen.Contains(kbChoice);
             includeOpenCode = chosen.Contains(agentChoice);
+        }
+
+        if (includeOpenCode && GlobalAgents.IsInstalled(GlobalAgents.KbManager))
+        {
+            var localFile = FileTarget(root, OpenCodeAgentTarget);
+            Console.WriteLine(File.Exists(localFile) || existing?.Assets.ContainsKey(OpenCodeAgentTarget) == true
+                ? $"Keep {OpenCodeAgentTarget}: {GlobalAgents.KbManager} is also installed globally."
+                : $"Skip {OpenCodeAgentTarget}: {GlobalAgents.KbManager} is already installed globally.");
+            includeOpenCode = false;
         }
 
         var original = existing ?? new Manifest(1, false, false, []);
@@ -108,7 +115,7 @@ internal static class ProjectSetup
             if (!(asset.KnowledgeBase ? includeKb : includeOpenCode) || next.Assets.ContainsKey(asset.Target))
                 continue;
             var file = FileTarget(root, asset.Target);
-            var template = AssetContent(asset);
+            var template = AssetContent(asset.Source, asset.ManagedBlock);
             if (File.Exists(file))
             {
                 if (!asset.ManagedBlock)
@@ -130,7 +137,7 @@ internal static class ProjectSetup
 
         if (kbSummary is not null && (interactive || plan.Count > 0))
             Console.WriteLine(kbSummary);
-        if (gitRoot is null)
+        if (gitRoot is null && plan.Count > 0)
             Console.WriteLine($"Initialize Git repository: {root}");
         ShowPlan(root, plan);
         if (dryRun || plan.Count == 0)
@@ -150,47 +157,15 @@ internal static class ProjectSetup
     {
         var root = RequireGitRoot();
         var manifestFile = FileTarget(root, ManifestPath);
-        var (manifest, manifestText) = ReadManifest(manifestFile);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
         if (manifest is null)
             throw new IOException("No devkit manifest found. Run devkit init first.");
-        var plan = new List<Change>();
-        var conflicts = false;
-        foreach (var (target, installedFingerprint) in manifest.Assets.ToArray())
+        return Refresh(root, manifestFile, manifest, manifestText, dryRun, target =>
         {
-            try
-            {
-                var asset = Array.Find(Assets, entry => entry.Target == target)
-                    ?? throw new IOException("no longer provided by this clone");
-                var file = FileTarget(root, target);
-                if (!File.Exists(file))
-                    throw new IOException("installed file is missing");
-                var current = FileText.Read(file);
-                var (start, length) = asset.ManagedBlock
-                    ? FindInstructionsBlock(current.Text) ?? throw new IOException("managed block is missing")
-                    : (0, current.Text.Length);
-                if (Fingerprint(NormalizeLines(current.Text.Substring(start, length))) != installedFingerprint)
-                    throw new IOException("locally edited since installation");
-                var template = AssetContent(asset);
-                var fingerprint = Fingerprint(template);
-                if (fingerprint == installedFingerprint)
-                    continue;
-
-                var replacement = template.Replace("\n", current.Newline);
-                plan.Add(new Change(file, string.Concat(current.Text.AsSpan(0, start), replacement, current.Text.AsSpan(start + length)), current));
-                manifest.Assets[target] = fingerprint;
-            }
-            catch (IOException error)
-            {
-                Console.Error.WriteLine($"Skip {target}: {error.Message}");
-                conflicts = true;
-            }
-        }
-        if (plan.Count > 0)
-            plan.Add(ManifestChange(manifestFile, manifest, manifestText));
-        ShowPlan(root, plan);
-        if (!dryRun)
-            Apply(plan);
-        return conflicts ? 1 : 0;
+            var asset = Array.Find(Assets, entry => entry.Target == target)
+                ?? throw new IOException("no longer provided by this clone");
+            return (asset.Source, asset.ManagedBlock);
+        });
     }
 
     private static int InitUsage(string? error = null)
@@ -211,52 +186,6 @@ internal static class ProjectSetup
         return git.ExitCode == 0;
     }
 
-    private static (Manifest? Manifest, FileText? Original) ReadManifest(string file)
-    {
-        if (!File.Exists(file))
-            return (null, null);
-        var original = FileText.Read(file);
-        var manifest = JsonSerializer.Deserialize<Manifest>(original.Text, JsonOptions);
-        return manifest is { Schema: 1, Assets: not null }
-            ? (manifest, original)
-            : throw new IOException($"Invalid or unsupported devkit manifest: {file}");
-    }
-
-    private static Change ManifestChange(string file, Manifest manifest, FileText? original) =>
-        new(file, JsonSerializer.Serialize(manifest, JsonOptions) + "\n", original);
-
-    private static string AssetContent(Asset asset)
-    {
-        var template = ReadAsset(asset.Source);
-        return asset.ManagedBlock ? InstructionsBlock(template) : template;
-    }
-
-    private static string Fingerprint(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-
-    private static void ShowPlan(string root, List<Change> plan)
-    {
-        foreach (var change in plan)
-            Console.WriteLine($"{(File.Exists(change.File) ? "Update" : "Create")} {RelativePath(root, change.File)}");
-    }
-
-    private static void Apply(List<Change> plan)
-    {
-        foreach (var change in plan)
-        {
-            var current = File.Exists(change.File) ? FileText.Read(change.File) : null;
-            if (current != change.Original)
-                throw new IOException($"File changed after planning: {change.File}");
-        }
-        foreach (var change in plan)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(change.File)!);
-            using var stream = new FileStream(change.File, change.Original is null ? FileMode.CreateNew : FileMode.Truncate);
-            using var writer = change.Original is { } original ? new StreamWriter(stream, original.Encoding) : new StreamWriter(stream);
-            writer.Write(change.Content);
-        }
-    }
-
     private sealed record Asset(string Target, string Source, bool KnowledgeBase, bool ManagedBlock = false);
-    private sealed record Manifest(int Schema, bool KnowledgeBase, bool OpenCodeAgent, Dictionary<string, string> Assets);
-    private sealed record Change(string File, string Content, FileText? Original = null);
+    private sealed record Manifest(int Schema, bool KnowledgeBase, bool OpenCodeAgent, Dictionary<string, string> Assets) : IManifest;
 }

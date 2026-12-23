@@ -31,6 +31,20 @@ The launcher runs the executable in that clone's `bin/devkit` directory without 
 
 To refresh the devkit, pull the clone and rerun `dotnet publish src/Devkit.Cli/Devkit.csproj`. If only Markdown changed, no rebuild is needed. The launcher always uses the current build in the clone, and neither step changes projects already initialized with devkit.
 
+## Install OpenCode agents globally
+
+```sh
+devkit agents install                    # choose agents interactively
+devkit agents install kb-manager --dry-run
+devkit agents install kb-manager
+devkit update --global --dry-run
+devkit update --global
+```
+
+Select only the agents you want available across projects. Devkit installs them in `~/.config/opencode/agents/` and records them in `.devkit/agents.json` inside the OpenCode config directory. It also honors `XDG_CONFIG_HOME` and an absolute `OPENCODE_CONFIG_DIR` override. For Paseo, run these commands as the user running the daemon on the host where OpenCode runs. Global commands work outside a Git checkout.
+
+`update --global` reads the local devkit clone and refreshes only the global agents Devkit installed. It reports locally edited or missing files and leaves them alone. If you already installed an agent by hand, move that file aside after reviewing it before asking Devkit to install and manage it.
+
 ## Initialize a project
 
 Run `devkit init` in a project root, or `devkit init ./new-project` to set up a new Git checkout. Select features with Space and continue with Enter. If you select the Markdown KB, choose an existing directory to adopt or a new one to create (default: `kb/`). Review the preview before applying.
@@ -44,7 +58,7 @@ devkit init . --kb --kb-dir "docs/project knowledge"
 devkit init . --opencode
 ```
 
-`--kb` adds a managed `AGENTS.md` block, installs the `devkit-kb` skill, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. Select it in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
+`--kb` adds a managed `AGENTS.md` block, installs the `devkit-kb` skill, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
 

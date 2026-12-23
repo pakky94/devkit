@@ -7,6 +7,9 @@ try
     return args switch
     {
         ["init", .. var options] => ProjectSetup.Init(options),
+        ["agents", "install", .. var options] => GlobalAgents.Install(options),
+        ["update", "--global"] => GlobalAgents.Update(dryRun: false),
+        ["update", "--global", "--dry-run"] or ["update", "--dry-run", "--global"] => GlobalAgents.Update(dryRun: true),
         ["update"] => ProjectSetup.Update(dryRun: false),
         ["update", "--dry-run"] => ProjectSetup.Update(dryRun: true),
         ["kb", "path"] => PrintKbPath(),
@@ -58,6 +61,7 @@ static int Search(string query)
 
 static int Usage(TextWriter output, int exitCode)
 {
-    output.WriteLine(ProjectSetup.Usage + "\n  devkit update [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
+    output.WriteLine(ProjectSetup.Usage + "\n  " + GlobalAgents.InstallUsage
+        + "\n  devkit update [--global] [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
     return exitCode;
 }
