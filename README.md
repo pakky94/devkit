@@ -58,7 +58,9 @@ devkit init . --kb --kb-dir "docs/project knowledge"
 devkit init . --opencode
 ```
 
-`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` skill, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
+`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
+
+After rebuilding the CLI, run `devkit init . --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
 
@@ -80,6 +82,8 @@ Use the KB's `README.md` as a short index to the current architecture, verifiabl
 When `devkit init` sets up a new or empty KB directory, it includes optional [architecture](toolkit/templates/kb/_templates/architecture.md), [requirements](toolkit/templates/kb/_templates/requirements.md), and [decision](toolkit/templates/kb/_templates/decision.md) page templates under `_templates/`. Copy a template when you have a topic to document. You can also use these templates with an existing KB; adoption keeps the existing layout.
 
 The [`kb-guide` skill](toolkit/skills/kb-guide/SKILL.md) guides agents to read relevant sources before planning, flag conflicts and gaps, and keep canonical pages current. Ask [`kb-manager`](toolkit/agents/kb-manager.md) to propose KB updates from a spec, meeting note, or completed PR. It cites the evidence and applies only authorized KB edits.
+
+For a new or changing requirement, ask your agent: “Use `kb-grill` to clarify how retries should work.” The skill checks the existing KB and code, asks focused questions in rounds, and writes the agreed rules to the KB after you review and confirm the edits.
 
 From anywhere inside the project:
 

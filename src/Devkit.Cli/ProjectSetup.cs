@@ -19,6 +19,7 @@ internal static class ProjectSetup
     [
         new("AGENTS.md", "templates/AGENTS.md", KnowledgeBase: true, ManagedBlock: true),
         new(KbSkillTarget, "skills/kb-guide/SKILL.md", KnowledgeBase: true),
+        new(".agents/skills/kb-grill/SKILL.md", "skills/kb-grill/SKILL.md", KnowledgeBase: true),
         new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource, KnowledgeBase: false)
     ];
 
@@ -63,7 +64,7 @@ internal static class ProjectSetup
         var (existing, manifestText) = ReadManifest<Manifest>(manifestFile);
         if (interactive)
         {
-            const string kbChoice = "Markdown knowledge base (with KB skill)";
+            const string kbChoice = "Markdown knowledge base (with KB skills)";
             const string agentChoice = "OpenCode KB manager agent";
             var prompt = new MultiSelectionPrompt<string>()
                 .Title("[bold]Devkit setup[/] · Select features to add (existing features stay installed)")
