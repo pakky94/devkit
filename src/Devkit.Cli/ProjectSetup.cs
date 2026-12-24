@@ -7,11 +7,18 @@ internal static class ProjectSetup
 {
     internal const string Usage = "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--dry-run]";
     private const string ManifestPath = ".devkit/project.json";
+    private const string KbSkillTarget = ".agents/skills/kb-guide/SKILL.md";
     private const string OpenCodeAgentTarget = ".opencode/agents/" + GlobalAgents.KbManager + ".md";
+    private static readonly string[] LegacyKbSkillTargets =
+    [
+        ".agents/skills/devkit-kb/SKILL.md",
+        ".agents/skills/project-knowledge/SKILL.md"
+    ];
+    private static readonly string[] KbPageTemplates = ["architecture.md", "requirements.md", "decision.md"];
     private static readonly Asset[] Assets =
     [
         new("AGENTS.md", "templates/AGENTS.md", KnowledgeBase: true, ManagedBlock: true),
-        new(".agents/skills/devkit-kb/SKILL.md", "skills/devkit-kb/SKILL.md", KnowledgeBase: true),
+        new(KbSkillTarget, "skills/kb-guide/SKILL.md", KnowledgeBase: true),
         new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource, KnowledgeBase: false)
     ];
 
@@ -98,12 +105,23 @@ internal static class ProjectSetup
             if (configured is not null && Path.GetRelativePath(Path.Combine(root, configured), Path.Combine(root, kb)) != ".")
                 throw new IOException($"The KB is already configured at '{configured}'. Initialization does not move it.");
             kb = configured ?? kb;
-            kbSummary = $"{(Directory.Exists(Path.Combine(root, kb)) ? "Use existing" : "Set up")} KB directory: {kb}";
+            var kbDirectory = Path.Combine(root, kb);
+            var kbExists = Directory.Exists(kbDirectory);
+            kbSummary = $"{(kbExists ? "Use existing" : "Set up")} KB directory: {kb}";
             if (!original.KnowledgeBase)
             {
                 var index = FileTarget(root, $"{kb}/README.md");
                 if (!File.Exists(index))
-                    plan.Add(new Change(index, ReadAsset("templates/kb/README.md")));
+                {
+                    var indexContent = ReadAsset("templates/kb/README.md");
+                    if (!kbExists || !Directory.EnumerateFileSystemEntries(kbDirectory).Any())
+                    {
+                        indexContent += "\nCopy a [page template](_templates/) when you have a topic to document. Use the finished pages as project references.\n";
+                        foreach (var template in KbPageTemplates)
+                            plan.Add(new Change(FileTarget(root, $"{kb}/_templates/{template}"), ReadAsset($"templates/kb/_templates/{template}")));
+                    }
+                    plan.Add(new Change(index, indexContent));
+                }
             }
             if (configured is null)
                 plan.Add(new Change(FileTarget(root, KbSetting), kb + "\n"));
@@ -114,6 +132,11 @@ internal static class ProjectSetup
         {
             if (!(asset.KnowledgeBase ? includeKb : includeOpenCode) || next.Assets.ContainsKey(asset.Target))
                 continue;
+            if (asset.Target == KbSkillTarget && Array.Exists(LegacyKbSkillTargets, next.Assets.ContainsKey))
+            {
+                Console.WriteLine("Run devkit update to rename the installed KB skill to kb-guide.");
+                continue;
+            }
             var file = FileTarget(root, asset.Target);
             var template = AssetContent(asset.Source, asset.ManagedBlock);
             if (File.Exists(file))
@@ -160,12 +183,14 @@ internal static class ProjectSetup
         var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
         if (manifest is null)
             throw new IOException("No devkit manifest found. Run devkit init first.");
+        var legacyKbSkillTarget = Array.Find(LegacyKbSkillTargets, manifest.Assets.ContainsKey);
+        var rename = legacyKbSkillTarget is null ? null : new AssetRename(legacyKbSkillTarget, KbSkillTarget, "AGENTS.md");
         return Refresh(root, manifestFile, manifest, manifestText, dryRun, target =>
         {
             var asset = Array.Find(Assets, entry => entry.Target == target)
                 ?? throw new IOException("no longer provided by this clone");
             return (asset.Source, asset.ManagedBlock);
-        });
+        }, rename);
     }
 
     private static int InitUsage(string? error = null)

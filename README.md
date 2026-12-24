@@ -58,7 +58,7 @@ devkit init . --kb --kb-dir "docs/project knowledge"
 devkit init . --opencode
 ```
 
-`--kb` adds a managed `AGENTS.md` block, installs the `devkit-kb` skill, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
+`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` skill, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
 
@@ -71,9 +71,15 @@ devkit update
 
 `update` reads the local devkit clone and refreshes only the assets recorded in the project's `.devkit/project.json`. It leaves modified or deleted managed assets alone and reports them, while still refreshing clean ones. It tracks only its own block in `AGENTS.md`; text around the block is yours. It never pulls Git, opts into new features, or modifies KB pages, including the starter `README.md`.
 
+After rebuilding the CLI, `devkit update` migrates a managed `devkit-kb` or `project-knowledge` skill to `kb-guide` and updates the managed `AGENTS.md` block together. If either managed asset has local changes or is missing, or the new skill path is occupied, the rename is skipped. Use `--dry-run` to preview it.
+
 ## Use the KB
 
-Add Markdown pages and subfolders as needed: `architecture/` for the current design, `requirements/` for expected behavior, and `decisions/` for the rationale behind durable choices. Link existing canonical docs rather than copying them. The skill asks agents to consult relevant knowledge and update it when they change durable behavior or make a decision.
+Use the KB's `README.md` as a short index to the current architecture, verifiable requirements, and rationale for durable decisions. Add pages and subfolders as needed, and link to existing canonical docs rather than copying them. See [Devkit's own KB](kb/README.md) for an example.
+
+When `devkit init` sets up a new or empty KB directory, it includes optional [architecture](toolkit/templates/kb/_templates/architecture.md), [requirements](toolkit/templates/kb/_templates/requirements.md), and [decision](toolkit/templates/kb/_templates/decision.md) page templates under `_templates/`. Copy a template when you have a topic to document. You can also use these templates with an existing KB; adoption keeps the existing layout.
+
+The [`kb-guide` skill](toolkit/skills/kb-guide/SKILL.md) guides agents to read relevant sources before planning, flag conflicts and gaps, and keep canonical pages current. Ask [`kb-manager`](toolkit/agents/kb-manager.md) to propose KB updates from a spec, meeting note, or completed PR. It cites the evidence and applies only authorized KB edits.
 
 From anywhere inside the project:
 
