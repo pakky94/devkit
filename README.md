@@ -56,11 +56,29 @@ devkit init . --kb --opencode --dry-run
 devkit init . --kb --opencode
 devkit init . --kb --kb-dir "docs/project knowledge"
 devkit init . --opencode
+devkit init . --bundle ponytail --dry-run
+devkit init . --bundle ponytail
 ```
 
 `--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
 
 After rebuilding the CLI, run `devkit init . --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
+
+### Install a bundle
+
+A bundle is a named group of project assets you install together. Choose it in interactive `init`, or pass `--bundle <name>`. Repeat `--bundle` for different names and combine it with `--kb` or `--opencode` as needed. Run `devkit --help` to see the available bundles.
+
+The opt-in **`ponytail`** bundle installs three skills:
+
+| Skill | When to use it |
+|---|---|
+| [`ponytail`](toolkit/skills/ponytail/SKILL.md) | Find the smallest complete change, starting with what the project or platform already provides. Invoke it explicitly. |
+| [`ponytail-review`](toolkit/skills/ponytail-review/SKILL.md) | Review a change and the code it affects. |
+| [`ponytail-audit`](toolkit/skills/ponytail-audit/SKILL.md) | Audit a package or repo and get a ranked report. |
+
+In OpenCode, mention `@ponytail`, `@ponytail-review`, or `@ponytail-audit` in your prompt. The skills are adapted from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) and installed with its [MIT license](toolkit/skills/ponytail/LICENSE). They don't need the upstream plugin.
+
+Bundle files are tracked individually. `devkit update` refreshes installed files; rerun `devkit init --bundle <name>` to add any new bundle members. If an unmanaged file blocks installation, review and move it aside before retrying.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
 

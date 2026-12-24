@@ -5,7 +5,9 @@ using static ProjectFiles;
 
 internal static class ProjectSetup
 {
-    internal const string Usage = "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--dry-run]";
+    internal static string Usage =>
+        "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... [--dry-run]"
+        + $"\n    Bundles: {string.Join(", ", Bundles.Keys)}";
     private const string ManifestPath = ".devkit/project.json";
     private const string KbSkillTarget = ".agents/skills/kb-guide/SKILL.md";
     private const string OpenCodeAgentTarget = ".opencode/agents/" + GlobalAgents.KbManager + ".md";
@@ -15,19 +17,30 @@ internal static class ProjectSetup
         ".agents/skills/project-knowledge/SKILL.md"
     ];
     private static readonly string[] KbPageTemplates = ["architecture.md", "requirements.md", "decision.md"];
-    private static readonly Asset[] Assets =
+    private static readonly Asset[] KbAssets =
     [
-        new("AGENTS.md", "templates/AGENTS.md", KnowledgeBase: true, ManagedBlock: true),
-        new(KbSkillTarget, "skills/kb-guide/SKILL.md", KnowledgeBase: true),
-        new(".agents/skills/kb-grill/SKILL.md", "skills/kb-grill/SKILL.md", KnowledgeBase: true),
-        new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource, KnowledgeBase: false)
+        new("AGENTS.md", "templates/AGENTS.md", ManagedBlock: true),
+        new(KbSkillTarget, "skills/kb-guide/SKILL.md"),
+        new(".agents/skills/kb-grill/SKILL.md", "skills/kb-grill/SKILL.md")
     ];
+    private static readonly Asset OpenCodeAgent = new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource);
+    private static readonly Dictionary<string, Asset[]> Bundles = new(StringComparer.Ordinal)
+    {
+        ["ponytail"] =
+        [
+            new(".agents/skills/ponytail/SKILL.md", "skills/ponytail/SKILL.md"),
+            new(".agents/skills/ponytail/LICENSE", "skills/ponytail/LICENSE"),
+            new(".agents/skills/ponytail-review/SKILL.md", "skills/ponytail-review/SKILL.md"),
+            new(".agents/skills/ponytail-audit/SKILL.md", "skills/ponytail-audit/SKILL.md")
+        ]
+    };
 
     internal static int Init(string[] options)
     {
         var dryRun = false;
         var includeKb = false;
         var includeOpenCode = false;
+        var selectedBundles = new HashSet<string>(StringComparer.Ordinal);
         string? path = null;
         string? kbOption = null;
         for (var i = 0; i < options.Length; i++)
@@ -38,6 +51,13 @@ internal static class ProjectSetup
                 case "--dry-run" when !dryRun: dryRun = true; break;
                 case "--kb" when !includeKb: includeKb = true; break;
                 case "--opencode" when !includeOpenCode: includeOpenCode = true; break;
+                case "--bundle":
+                    if (i + 1 == options.Length || options[i + 1].StartsWith('-'))
+                        return InitUsage("--bundle requires a bundle name.");
+                    var bundle = options[++i];
+                    if (!Bundles.ContainsKey(bundle) || !selectedBundles.Add(bundle))
+                        return InitUsage($"Unknown or repeated bundle: {bundle}");
+                    break;
                 case "--kb-dir" when kbOption is null && i + 1 < options.Length && !options[i + 1].StartsWith('-'):
                     kbOption = options[++i];
                     break;
@@ -51,9 +71,9 @@ internal static class ProjectSetup
         if (kbOption is not null && !includeKb)
             return InitUsage("--kb-dir requires --kb.");
 
-        var interactive = !includeKb && !includeOpenCode;
+        var interactive = !includeKb && !includeOpenCode && selectedBundles.Count == 0;
         if (interactive && (Console.IsInputRedirected || Console.IsOutputRedirected))
-            return InitUsage("Without an interactive terminal, select features with --kb and/or --opencode.");
+            return InitUsage("Without an interactive terminal, select features with --kb, --opencode, or --bundle.");
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path ?? "."));
         var gitRoot = FindGitRoot(root);
@@ -74,9 +94,19 @@ internal static class ProjectSetup
                 prompt.Select(kbChoice);
             if (existing is null || existing.OpenCodeAgent)
                 prompt.Select(agentChoice);
+            foreach (var (name, assets) in Bundles)
+            {
+                var choice = $"Bundle: {name}";
+                prompt.AddChoice(choice);
+                if (existing is not null && assets.Any(asset => existing.Assets.ContainsKey(asset.Target)))
+                    prompt.Select(choice);
+            }
             var chosen = AnsiConsole.Prompt(prompt);
             includeKb = chosen.Contains(kbChoice);
             includeOpenCode = chosen.Contains(agentChoice);
+            foreach (var name in Bundles.Keys)
+                if (chosen.Contains($"Bundle: {name}"))
+                    selectedBundles.Add(name);
         }
 
         if (includeOpenCode && GlobalAgents.IsInstalled(GlobalAgents.KbManager))
@@ -129,9 +159,16 @@ internal static class ProjectSetup
         }
 
         var changed = original != next;
-        foreach (var asset in Assets)
+        var selectedAssets = new List<Asset>();
+        if (includeKb)
+            selectedAssets.AddRange(KbAssets);
+        if (includeOpenCode)
+            selectedAssets.Add(OpenCodeAgent);
+        foreach (var name in selectedBundles)
+            selectedAssets.AddRange(Bundles[name]);
+        foreach (var asset in selectedAssets)
         {
-            if (!(asset.KnowledgeBase ? includeKb : includeOpenCode) || next.Assets.ContainsKey(asset.Target))
+            if (next.Assets.ContainsKey(asset.Target))
                 continue;
             if (asset.Target == KbSkillTarget && Array.Exists(LegacyKbSkillTargets, next.Assets.ContainsKey))
             {
@@ -186,9 +223,10 @@ internal static class ProjectSetup
             throw new IOException("No devkit manifest found. Run devkit init first.");
         var legacyKbSkillTarget = Array.Find(LegacyKbSkillTargets, manifest.Assets.ContainsKey);
         var rename = legacyKbSkillTarget is null ? null : new AssetRename(legacyKbSkillTarget, KbSkillTarget, "AGENTS.md");
+        var assets = KbAssets.Append(OpenCodeAgent).Concat(Bundles.Values.SelectMany(bundle => bundle));
         return Refresh(root, manifestFile, manifest, manifestText, dryRun, target =>
         {
-            var asset = Array.Find(Assets, entry => entry.Target == target)
+            var asset = assets.FirstOrDefault(entry => entry.Target == target)
                 ?? throw new IOException("no longer provided by this clone");
             return (asset.Source, asset.ManagedBlock);
         }, rename);
@@ -212,6 +250,6 @@ internal static class ProjectSetup
         return git.ExitCode == 0;
     }
 
-    private sealed record Asset(string Target, string Source, bool KnowledgeBase, bool ManagedBlock = false);
+    private sealed record Asset(string Target, string Source, bool ManagedBlock = false);
     private sealed record Manifest(int Schema, bool KnowledgeBase, bool OpenCodeAgent, Dictionary<string, string> Assets) : IManifest;
 }

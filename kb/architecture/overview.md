@@ -7,6 +7,7 @@ Devkit separates the toolkit clone, installed agent guidance, and project-owned 
 - The optional [.NET launcher](../../src/Devkit.Launcher/Program.cs) forwards arguments to the published CLI in the configured toolkit clone and preserves the caller's working directory.
 - The [CLI](../../src/Devkit.Cli/Program.cs) resolves the project checkout for project commands. `kb path` resolves the configured location; `kb search` does a case-insensitive literal search of Markdown and returns project-relative paths and line numbers. There is no separate search index to refresh.
 - [Project setup](../../src/Devkit.Cli/ProjectSetup.cs) reads shipped Markdown from `toolkit/`, records the KB directory in `.devkit/kb-path`, and tracks installed guidance in `.devkit/project.json`. [Global agent setup](../../src/Devkit.Cli/GlobalAgents.cs) has its own manifest in the OpenCode user configuration. [Managed updates](../../src/Devkit.Cli/ManagedAssets.cs) use the manifest to identify locally edited or missing assets and leave them alone.
+- [Project bundles](../requirements/project-bundles.md) map a name to a group of toolkit source files and destination paths. Bundle installation uses the same planning and write path as other project assets. The manifest tracks each file, so an update can preserve a locally edited member while refreshing the others.
 
 ## Project knowledge
 

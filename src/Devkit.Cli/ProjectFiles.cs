@@ -81,7 +81,7 @@ internal static class ProjectFiles
     {
         var path = Path.GetFullPath($"../../toolkit/{source}", AppContext.BaseDirectory);
         if (!File.Exists(path))
-            throw new IOException($"Markdown source '{source}' not found. Run devkit from the clone's bin/devkit directory.");
+            throw new IOException($"Toolkit asset '{source}' not found. Run devkit from the clone's bin/devkit directory.");
         return NormalizeLines(File.ReadAllText(path)).TrimEnd('\n') + "\n";
     }
 
