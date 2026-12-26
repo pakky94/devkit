@@ -7,7 +7,7 @@ internal static partial class ProjectSetup
     internal const string ManagementUsage =
         "devkit features list [--json]\n"
         + "  devkit features status [--json]\n"
-        + "  devkit remove [--kb] [--opencode] [--bundle <name>]... [--mcp officeimo] [--dry-run]";
+        + "  devkit remove [--kb] [--opencode] [--bundle <name>]... [--mcp <name>]... [--dry-run]";
 
     private static IEnumerable<Feature> Features()
     {
@@ -16,6 +16,7 @@ internal static partial class ProjectSetup
         foreach (var (name, assets) in Bundles)
             yield return new("--bundle", name, $"{name} project bundle", assets);
         yield return new("--mcp", McpIntegrations.Name, "OfficeIMO MCP server for OpenCode", []);
+        yield return new("--mcp", McpIntegrations.JiraName, "Jira MCP server for OpenCode", []);
     }
 
     internal static int ListFeatures(string[] options, bool showStatus)
@@ -42,9 +43,12 @@ internal static partial class ProjectSetup
         var status = features.Select(feature => new
         {
             id = feature.Id,
-            installed = feature.Option == "--mcp"
-                ? McpIntegrations.IsProjectManaged(root)
-                : IsManaged(feature, manifest)
+            installed = (feature.Option, feature.Name) switch
+            {
+                ("--mcp", McpIntegrations.Name) => McpIntegrations.IsProjectManaged(root),
+                ("--mcp", McpIntegrations.JiraName) => McpIntegrations.IsJiraManaged(root),
+                _ => IsManaged(feature, manifest)
+            }
         }).ToArray();
         if (options.Length > 0)
             Console.WriteLine(JsonSerializer.Serialize(new { project = root, features = status }));
@@ -81,8 +85,10 @@ internal static partial class ProjectSetup
         var plan = new List<Change>();
         if (selected.Any(feature => feature.Option != "--mcp"))
             PlanGuidanceRemoval(root, selected, plan);
-        if (selected.Any(feature => feature.Option == "--mcp"))
+        if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.Name }))
             McpIntegrations.PlanProjectRemoval(root, plan);
+        if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.JiraName }))
+            McpIntegrations.PlanJira(root, plan, remove: true);
 
         if (plan.Count == 0)
             Console.WriteLine("None of the selected features are managed in this project.");

@@ -4,13 +4,16 @@ using static ManagedAssets;
 using static McpLocalSettings;
 using static ProjectFiles;
 
-internal static class McpIntegrations
+internal static partial class McpIntegrations
 {
     internal const string Usage =
         "devkit mcp install officeimo " + RootOption + " <folder> [" + RootOption + " <folder> ...] [--global] [--dry-run]\n"
         + "  devkit mcp update officeimo [--global] [--dry-run]\n"
         + "  devkit mcp describe <name> [--json]\n"
-        + "  devkit mcp settings <name> [--json]";
+        + "  devkit mcp settings <name> [--json]\n"
+        + "  devkit mcp install jira [--global] [--dry-run]\n"
+        + "  devkit mcp update jira [--global] [--dry-run]\n"
+        + "  devkit mcp configure jira [--name <name>] [--url <https-url>]";
     internal const string Name = "officeimo";
     private const string RootOption = "--root";
     private const string Package = "OfficeIMO.Tool@4.0.1";
@@ -19,7 +22,6 @@ internal static class McpIntegrations
     private const string IgnorePath = ".devkit/officeimo/.gitignore";
     private const string IgnoreContent = "/roots\n";
     private static readonly string[] ServerPath = ["mcp", "servers", Name];
-    private static readonly string[] LegacyServerPath = ["mcp", Name];
     private static readonly string[] ProjectConfigPaths = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
 
     internal static int Run(string action, string[] options)
@@ -253,8 +255,10 @@ internal static class McpIntegrations
     }
 
     private static (string Config, FileText? Original, string Source, string? Entry) ReadRegistration(
-        string root, bool global, Manifest? manifest)
+        string root, bool global, Manifest? manifest, string name = Name, string manifestPath = ManifestPath)
     {
+        string[] serverPath = ["mcp", "servers", name];
+        string[] legacyServerPath = ["mcp", name];
         string[] candidates = global
             ? ["opencode.jsonc", "opencode.json"]
             : ProjectConfigPaths;
@@ -262,23 +266,23 @@ internal static class McpIntegrations
         var config = manifest is null
             ? configFiles.FirstOrDefault(File.Exists) ?? configFiles[0]
             : configFiles.SingleOrDefault(path => manifest.Assets.ContainsKey(RelativePath(root, path)))
-                ?? throw new IOException($"Invalid OfficeIMO target in {ManifestPath}.");
+                ?? throw new IOException($"Invalid {name} target in {manifestPath}.");
         var configText = ReadIfPresent(config);
         var source = configText?.Text ?? "{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n";
-        var entry = OpenCodeJson.Find(source, ServerPath);
+        var entry = OpenCodeJson.Find(source, serverPath);
         foreach (var file in configFiles)
         {
             var text = file == config ? source : ReadIfPresent(file)?.Text;
             if (text is null)
                 continue;
-            if (OpenCodeJson.Find(text, LegacyServerPath) is not null ||
-                (file != config && OpenCodeJson.Find(text, ServerPath) is not null))
-                throw new IOException($"An unmanaged OfficeIMO entry already exists in {file}.");
+            if (OpenCodeJson.Find(text, legacyServerPath) is not null ||
+                (file != config && OpenCodeJson.Find(text, serverPath) is not null))
+                throw new IOException($"An unmanaged {(name == Name ? "OfficeIMO" : name)} entry already exists in {file}.");
         }
 
         var target = RelativePath(root, config);
         if (entry is not null && (manifest is null || EntryFingerprint(entry) != manifest.Assets[target]))
-            throw new IOException($"The OfficeIMO entry in {config} is unmanaged or has local edits.");
+            throw new IOException($"The {(name == Name ? "OfficeIMO" : name)} entry in {config} is unmanaged or has local edits.");
         return (config, configText, source, entry);
     }
 
@@ -293,8 +297,8 @@ internal static class McpIntegrations
                 plan.Add(new Change(ignoreFile, IgnoreContent));
             else if (currentIgnore is null || NormalizeLines(currentIgnore.Text) != IgnoreContent)
                 throw new IOException($"Expected {ignoreFile} to contain only '/roots'.");
-            if (hasGit)
-                EnsureUntracked(root);
+            if (hasGit && IsTracked(root, RootsPath))
+                throw new IOException($"Cannot store machine-specific folders in {RootsPath}: the file must be untracked.");
         }
 
         var rootsFile = FileTarget(root, RootsPath);
@@ -313,17 +317,18 @@ internal static class McpIntegrations
         return folders;
     }
 
-    private static void EnsureUntracked(string root)
+    private static bool IsTracked(string root, string target)
     {
         var git = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true };
         git.ArgumentList.Add("ls-files");
         git.ArgumentList.Add("--");
-        git.ArgumentList.Add(RootsPath);
+        git.ArgumentList.Add(target);
         using var process = Process.Start(git)!;
         var files = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
-        if (process.ExitCode != 0 || files.Length > 0)
-            throw new IOException($"Cannot store machine-specific folders in {RootsPath}: the file must be untracked.");
+        if (process.ExitCode != 0)
+            throw new IOException($"Could not check whether {target} is tracked by Git.");
+        return files.Length > 0;
     }
 
     private static FileText? ReadIfPresent(string file) => File.Exists(file) ? FileText.Read(file) : null;

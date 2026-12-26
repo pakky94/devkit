@@ -7,7 +7,7 @@ internal static partial class ProjectSetup
 {
     internal static string Usage =>
         "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... "
-        + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--dry-run]"
+        + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--mcp jira] [--dry-run]"
         + $"\n    Bundles: {string.Join(", ", Bundles.Keys)}";
     private const string ManifestPath = ".devkit/project.json";
     private const string KbSkillTarget = ".agents/skills/kb-guide/SKILL.md";
@@ -43,6 +43,8 @@ internal static partial class ProjectSetup
         var includeOpenCode = false;
         var includeOfficeImo = false;
         var removeOfficeImo = false;
+        var includeJira = false;
+        var removeJira = false;
         var officeImoFolders = new List<string>();
         var selectedBundles = new HashSet<string>(StringComparer.Ordinal);
         string? path = null;
@@ -59,8 +61,12 @@ internal static partial class ProjectSetup
                     includeOfficeImo = true;
                     i++;
                     break;
+                case "--mcp" when !includeJira && i + 1 < options.Length && options[i + 1] == McpIntegrations.JiraName:
+                    includeJira = true;
+                    i++;
+                    break;
                 case "--mcp":
-                    return InitUsage("--mcp requires officeimo and can be selected once.");
+                    return InitUsage("--mcp requires officeimo or jira. Select each at most once.");
                 case "--root" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
                     officeImoFolders.Add(options[++i]);
                     break;
@@ -88,7 +94,7 @@ internal static partial class ProjectSetup
         if (!includeOfficeImo && officeImoFolders.Count > 0)
             return InitUsage("--root requires --mcp officeimo.");
 
-        var interactive = !includeKb && !includeOpenCode && !includeOfficeImo && selectedBundles.Count == 0;
+        var interactive = !includeKb && !includeOpenCode && !includeOfficeImo && !includeJira && selectedBundles.Count == 0;
         if (interactive && (Console.IsInputRedirected || Console.IsOutputRedirected))
             return InitUsage("Without an interactive terminal, select features with --kb, --opencode, --bundle, or --mcp.");
 
@@ -104,13 +110,17 @@ internal static partial class ProjectSetup
             const string kbChoice = "Markdown knowledge base (with KB skills)";
             const string agentChoice = "OpenCode KB manager agent";
             var officeImoInstalled = McpIntegrations.IsProjectInstalled(root);
+            var jiraInstalled = McpIntegrations.IsJiraManaged(root);
             var mcpChoice = officeImoInstalled
                 ? "OfficeIMO MCP server for OpenCode (installed)"
                 : "OfficeIMO MCP server for OpenCode";
-            var title = officeImoInstalled
-                ? "[bold]Devkit setup[/] · Uncheck OfficeIMO to remove it from this project"
+            var jiraChoice = jiraInstalled
+                ? "Jira MCP server for OpenCode (installed)"
+                : "Jira MCP server for OpenCode";
+            var title = officeImoInstalled || jiraInstalled
+                ? "[bold]Devkit setup[/] · Uncheck an installed MCP server to remove it from this project"
                 : "[bold]Devkit setup[/] · Select features to add";
-            List<string> choices = [kbChoice, agentChoice, mcpChoice];
+            List<string> choices = [kbChoice, agentChoice, mcpChoice, jiraChoice];
             var chosen = new HashSet<string>(StringComparer.Ordinal);
             if (existing is null || existing.KnowledgeBase)
                 chosen.Add(kbChoice);
@@ -118,6 +128,8 @@ internal static partial class ProjectSetup
                 chosen.Add(agentChoice);
             if (officeImoInstalled)
                 chosen.Add(mcpChoice);
+            if (jiraInstalled)
+                chosen.Add(jiraChoice);
             foreach (var (name, assets) in Bundles)
             {
                 var choice = $"Bundle: {name}";
@@ -163,6 +175,8 @@ internal static partial class ProjectSetup
 
             includeKb = chosen.Contains(kbChoice);
             includeOpenCode = chosen.Contains(agentChoice);
+            includeJira = chosen.Contains(jiraChoice) && !jiraInstalled;
+            removeJira = jiraInstalled && !chosen.Contains(jiraChoice);
             foreach (var name in Bundles.Keys)
                 if (chosen.Contains($"Bundle: {name}"))
                     selectedBundles.Add(name);
@@ -272,6 +286,8 @@ internal static partial class ProjectSetup
             plan.AddRange(McpIntegrations.PlanProjectInstall(root, officeImoFolders, commonDirectory, hasGit: gitRoot is not null));
         if (removeOfficeImo)
             McpIntegrations.PlanProjectRemoval(root, plan);
+        if (includeJira || removeJira)
+            McpIntegrations.PlanJira(root, plan, remove: removeJira);
 
         if (kbSummary is not null && (interactive || plan.Count > 0))
             Console.WriteLine(kbSummary);
