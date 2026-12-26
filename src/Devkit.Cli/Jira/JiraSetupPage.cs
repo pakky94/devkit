@@ -17,7 +17,7 @@ internal static class JiraSetupPage
         if (name is not null && !JiraSettings.ValidName(name))
             throw new JiraException("Connection names use lowercase letters, digits, hyphens, and underscores.");
         var (state, original) = settings.Read();
-        var expected = settings.Expected();
+        var (expected, warning) = settings.ReadExpected();
         name ??= expected.Length == 1 ? expected[0] : null;
         var connection = name is null ? null : state.Find(name);
         address = address is null ? connection?.BaseUrl : JiraSettings.BaseUri(address).AbsoluteUri;
@@ -54,7 +54,7 @@ internal static class JiraSetupPage
 
                 if (request.HttpMethod == "GET")
                 {
-                    await SendAsync(context, Form(settings, state, expected, name, address, approve is true), deadline.Token);
+                    await SendAsync(context, Form(settings, state, expected, name, address, approve is true, warning), deadline.Token);
                     continue;
                 }
                 if (request.HttpMethod != "POST" || request.Headers["Origin"] != origin ||
@@ -80,7 +80,7 @@ internal static class JiraSetupPage
                 catch (Exception error) when (error is JiraException or IOException or UnauthorizedAccessException)
                 {
                     var message = error is JiraException ? error.Message : "Could not save settings. Close this tab and reopen setup.";
-                    await SendAsync(context, Form(settings, state, expected, submittedName, submittedAddress, approve is true, message),
+                    await SendAsync(context, Form(settings, state, expected, submittedName, submittedAddress, approve is true, warning, message),
                         deadline.Token);
                 }
             }
@@ -210,7 +210,7 @@ internal static class JiraSetupPage
     }
 
     private static string Form(JiraSettings settings, JiraSettings.State state, string[] expected, string? name, string? address,
-        bool suggestApproval, string? message = null)
+        bool suggestApproval, string? warning, string? message = null)
     {
         var options = string.Concat(state.Connections.Select(connection => connection.Name).Concat(expected)
             .Distinct().Order(StringComparer.Ordinal).Select(value => $"<option value=\"{Encode(value)}\"></option>"));
@@ -225,6 +225,7 @@ internal static class JiraSetupPage
             """;
         var revoke = settings.Checkout is null ? "" : """<button name="action" value="revoke" formnovalidate>Remove checkout approval</button>""";
         return $"""
+            {(warning is null ? "" : $"<p>{Encode(warning)}</p>")}
             <p>{Encode(message)}</p>
             <h2>Saved connections</h2>
             {(saved.Length == 0 ? "<p>No Jira connections saved yet.</p>" : $"<ul>{saved}</ul>")}

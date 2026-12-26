@@ -112,11 +112,13 @@ In the browser, review the destination, enter the PAT, select checkout approval,
 
 If you change a saved connection's URL or Jira account, save it and then reopen setup to approve it for the checkout. Rotating a PAT for the same URL and Jira account keeps existing approvals.
 
-Approve multiple names to use more than one Jira instance in a checkout. Agents must name the connection for each read when several are approved. Linked worktrees share approvals. You can commit `.devkit/jira-connections.json`, a JSON array such as `["client-a", "client-b"]`, to suggest names during setup. It grants no access.
+Approve multiple names to use more than one Jira instance in a checkout. Agents must name the connection for each read when several are approved. Linked worktrees share approvals. You can commit `.devkit/jira-connections.json`, a JSON array such as `["client-a", "client-b"]`, to suggest names during setup. It grants no access. Devkit warns and ignores the file if it is unreadable or malformed.
 
 A global registration still requires local approval for each checkout. To register Jira only in a checkout with untracked OpenCode configuration, run `devkit mcp install jira`. Keep that configuration and `.devkit/jira-mcp.json` out of Git: the command contains this machine's Devkit path. `devkit remove --mcp jira` removes a project registration; use the browser to remove checkout approval as well. The MCP can search with JQL, fetch an issue by key, and read comments under the Jira account's permissions.
 
 Check the connection with `/mcps` in an open OpenCode session for the checkout. On OpenCode 2.6.7, [`mcp list` can report no configured servers before the checkout finishes loading](https://github.com/anomalyco/opencode/issues/54192). Check again using the same running OpenCode instance.
+
+JQL search accepts up to 8,000 characters and sends the query in the URL. Jira or its reverse proxy may reject a shorter query if the encoded URL exceeds its limit. If this happens, shorten or split the query.
 
 ## Initialize a project
 

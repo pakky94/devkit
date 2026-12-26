@@ -10,9 +10,13 @@ Registration in OpenCode's user configuration is the recommended setup and still
 
 The first release supports self-hosted Jira with personal access token (PAT) authentication. The server exposes paginated JQL search, issue lookup by key with the issue description, and comment reads. Jira enforces the account's permissions. The MCP exposes no Jira write tools.
 
+JQL search sends queries in the URL and accepts up to 8,000 characters before encoding. Jira or a reverse proxy may impose a lower URL length limit; users can shorten or split queries that exceed it.
+
 ## Approve named connections per checkout
 
 A Devkit user can save multiple named Jira connections. Each connection has its own Jira base URL and PAT. A checkout can use zero, one, or several of those connections. The user explicitly approves each connection for the checkout, and linked worktrees of the same clone share those approvals. A repository may declare expected connection names, but a declaration does not grant access. A globally saved connection is available to select; there is no global fallback for a checkout with no approval.
+
+An unreadable or malformed `.devkit/jira-connections.json` produces a warning and no suggested names. It does not block browser setup, checkout approval changes, or inspection of saved approvals.
 
 Approval applies to the saved Jira server and account. Replacing a PAT for the same account at the same address keeps existing approvals. Changing the address or account clears the old approvals; reopen setup to approve the replacement connection in each checkout. Settings saved before account verification require verification and fresh approval. Users can verify a saved PAT at the original address.
 

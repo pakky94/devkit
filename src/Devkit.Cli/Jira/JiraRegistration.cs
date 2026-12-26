@@ -111,7 +111,9 @@ internal static partial class McpIntegrations
         var (state, _) = settings.Read();
         var approvedIds = settings.Approved(state);
         var approved = state.Connections.Where(connection => approvedIds.Contains(connection.Id)).Select(connection => connection.Name).ToArray();
-        var expected = settings.Expected();
+        var (expected, warning) = settings.ReadExpected();
+        if (warning is not null)
+            Console.Error.WriteLine($"devkit: {warning}");
         if (options.Length > 0)
             Console.WriteLine(JsonSerializer.Serialize(new { approved, expected }));
         else

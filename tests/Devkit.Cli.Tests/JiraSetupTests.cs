@@ -15,6 +15,8 @@ public sealed class JiraSetupTests
             return;
 
         using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--kb")).AssertExitCode(0);
+        File.WriteAllText(Path.Combine(workspace.Root, ".devkit", "jira-connections.json"), """["client-a",]""");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         var shim = Path.Combine(workspace.Root, "xdg-open");
@@ -50,6 +52,9 @@ public sealed class JiraSetupTests
             using var page = await client.GetAsync(url, timeout.Token);
             Assert.Equal(HttpStatusCode.OK, page.StatusCode);
             Assert.Equal("same-origin", Assert.Single(page.Headers.GetValues("Referrer-Policy")));
+            var html = await page.Content.ReadAsStringAsync(timeout.Token);
+            Assert.Contains("Ignoring .devkit/jira-connections.json", html);
+            Assert.Contains("Remove checkout approval", html);
 
             foreach (var rejectedOrigin in new[] { null, "null", origin + ".invalid" })
             {
@@ -117,11 +122,14 @@ public sealed class JiraSetupTests
             approvals = new Dictionary<string, Guid[]> { [checkoutKey] = [legacyId, verifiedId] }
         });
         File.WriteAllText(settings, content);
+        File.WriteAllText(Path.Combine(workspace.Root, ".devkit", "jira-connections.json"), """{"name":"client-a"}""");
 
         var result = await workspace.Run(workspace.Root, "mcp", "settings", "jira", "--json");
         result.AssertExitCode(0);
+        Assert.Contains("Ignoring .devkit/jira-connections.json", result.Error);
         using var response = JsonDocument.Parse(result.Output);
         Assert.Equal("verified", Assert.Single(response.RootElement.GetProperty("approved").EnumerateArray()).GetString());
+        Assert.Empty(response.RootElement.GetProperty("expected").EnumerateArray());
         Assert.Equal(content, File.ReadAllText(settings));
     }
 }

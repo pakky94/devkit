@@ -59,14 +59,33 @@ internal sealed class JiraSettings(string? checkout)
     private static bool HasVerifiedAccount(Connection connection) =>
         connection.AccountFingerprint is { } fingerprint && Regex.IsMatch(fingerprint, @"\A[0-9A-F]{64}\z");
 
-    internal string[] Expected()
+    internal (string[] Names, string? Warning) ReadExpected()
     {
         if (checkout is null)
-            return [];
-        var file = FileTarget(checkout, ".devkit/jira-connections.json");
-        return File.Exists(file)
-            ? (JsonSerializer.Deserialize<string[]>(File.ReadAllText(file)) ?? []).Where(ValidName).Distinct().ToArray()
-            : [];
+            return ([], null);
+
+        const string path = ".devkit/jira-connections.json";
+        const string invalidFormat = $"Ignoring {path}: expected a JSON array of connection names.";
+        try
+        {
+            var file = FileTarget(checkout, path);
+            var names = JsonSerializer.Deserialize<string[]>(File.ReadAllText(file));
+            return names is null
+                ? ([], invalidFormat)
+                : (names.Where(ValidName).Distinct().ToArray(), null);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return ([], null);
+        }
+        catch (JsonException)
+        {
+            return ([], invalidFormat);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return ([], $"Ignoring {path}: could not read the file.");
+        }
     }
 
     internal void Save(State state, FileText? original, Connection connection, bool? approved)
