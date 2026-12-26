@@ -113,7 +113,7 @@ internal static class GlobalAgents
 
     private static string Target(string name) => $"agents/{name}.md";
 
-    private static string ConfigRoot()
+    internal static string ConfigRoot()
     {
         var overridePath = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR");
         if (!string.IsNullOrWhiteSpace(overridePath))

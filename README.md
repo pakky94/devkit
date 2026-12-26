@@ -45,6 +45,58 @@ Select only the agents you want available across projects. Devkit installs them 
 
 `update --global` reads the local devkit clone and refreshes only the global agents Devkit installed. It reports locally edited or missing files and leaves them alone. If you already installed an agent by hand, move that file aside after reviewing it before asking Devkit to install and manage it.
 
+## Configure OfficeIMO for OpenCode
+
+Devkit can register [OfficeIMO](https://officeimo.com/agents/) as a local MCP server in OpenCode V2. Run these commands on the host running OpenCode, with `dotnet` available to OpenCode. OfficeIMO runs through `dotnet dnx` from a pinned NuGet package, which is downloaded on first launch. It needs a .NET 10 SDK with `dnx --yes` support, or a newer SDK with the .NET 10 runtime.
+
+```sh
+# Preview and configure OfficeIMO during project setup
+devkit init . --mcp officeimo --root . --dry-run
+devkit init . --mcp officeimo --root .
+
+# Configure the OpenCode user, from anywhere
+devkit mcp install officeimo --global --root "$HOME/Work Documents"
+
+# Refresh an existing registration to the version pinned by this Devkit build
+devkit mcp update officeimo
+devkit mcp update officeimo --global --dry-run
+```
+
+In interactive `devkit init`, OfficeIMO is checked when already installed. Highlight OfficeIMO and press **Right** to open its folder panel. Choose **Add folder**, or select a saved path to edit or delete it. Press **Left** to return to the feature list and **Enter** there to continue setup. A new install needs at least one folder; when adding the first, the prompt suggests the project checkout.
+
+Uncheck OfficeIMO and confirm the preview to remove its project registration. Devkit keeps your local folder choices for reinstalling. If OfficeIMO is also installed globally, OpenCode can use the global registration in this project again.
+
+You can also install OfficeIMO on its own with `devkit mcp install officeimo --root <folder>`. Repeat `--root` to set the full list of folders; rerunning either setup command with explicit roots replaces that scope's list. With `init`, relative roots are resolved from the target checkout.
+
+You can type a home-relative path such as `$HOME/Downloads/project-docs` or `~/Downloads/project-docs` directly at the folder prompt.
+
+In a checkout with its own setup, OpenCode uses that setup instead of the global one. OfficeIMO enforces the folder list and exposes its native tools.
+
+### Analyze downloaded documents
+
+For regular downloads, create a folder for the project and add it as another OfficeIMO root. For example, from the checkout:
+
+```sh
+mkdir -p "$HOME/Downloads/project-docs"
+devkit init . --mcp officeimo --root . --root "$HOME/Downloads/project-docs"
+```
+
+Save the document there and give the project agent its path. For a one-off document, you can copy it into a folder OfficeIMO already uses instead. If you choose Downloads itself as a root, OfficeIMO can access other files there too.
+
+Devkit preserves unrelated OpenCode settings and reports a conflict if the target already contains a manual or locally edited OfficeIMO entry. Use `opencode mcp list` or `/mcps` to check the connection.
+
+### Restore local settings in a worktree
+
+Commit the project OpenCode config, `.devkit/mcp.json`, and `.devkit/officeimo/.gitignore`. Keep `.devkit/officeimo/roots` ignored. Devkit saves your original folder choices under the clone's shared Git directory, outside Git's tracked files. Linked worktrees share those choices; a separate clone needs its own setup.
+
+Run `devkit restore` in the new worktree (or add it to `worktree.setup` in `paseo.json` for trusted worktrees). Use `devkit restore --dry-run` to preview. A relative path such as `.` resolves from the new worktree root; an absolute path stays fixed, and a home-relative path still resolves from your home. Restore regenerates the ignored folder list only. When you change your choices, run restore again in any worktree you want to refresh.
+
+If you set up OfficeIMO before `devkit restore` was available, rerun setup once with your intended roots. Devkit can't recover whether an old absolute path was originally relative. For example:
+
+```sh
+devkit mcp install officeimo --root . --root "$HOME/Downloads/project-docs"
+```
+
 ## Initialize a project
 
 Run `devkit init` in a project root, or `devkit init ./new-project` to set up a new Git checkout. Select features with Space and continue with Enter. If you select the Markdown KB, choose an existing directory to adopt or a new one to create (default: `kb/`). Review the preview before applying.
@@ -58,6 +110,7 @@ devkit init . --kb --kb-dir "docs/project knowledge"
 devkit init . --opencode
 devkit init . --bundle ponytail --dry-run
 devkit init . --bundle ponytail
+devkit init . --kb --mcp officeimo --root .
 ```
 
 `--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.

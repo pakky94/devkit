@@ -13,7 +13,7 @@ internal static class ManagedAssets
         Dictionary<string, string> Assets { get; }
     }
 
-    internal sealed record Change(string File, string? Content, FileText? Original = null);
+    internal sealed record Change(string File, string? Content, FileText? Original = null, bool CheckOnly = false);
     internal sealed record AssetRename(string OldTarget, string NewTarget, string CompanionTarget);
 
     internal static (T? Manifest, FileText? Original) ReadManifest<T>(string file) where T : class, IManifest
@@ -133,21 +133,31 @@ internal static class ManagedAssets
     {
         foreach (var change in plan)
         {
+            if (change.CheckOnly)
+                continue;
             var action = change.Content is null ? "Remove" : change.Original is null ? "Create" : "Update";
             Console.WriteLine($"{action} {RelativePath(root, change.File)}");
         }
     }
 
-    internal static void Apply(List<Change> plan)
+    internal static void Apply(List<Change> plan, string? stateDirectory = null, string? sharedDirectory = null)
     {
         if (plan.Count == 0)
             return;
-        var manifestPath = plan[^1].File;
-        var lockKey = OperatingSystem.IsWindows() ? manifestPath.ToUpperInvariant() : manifestPath;
+        stateDirectory ??= Path.GetDirectoryName(plan[^1].File)!;
+        if (sharedDirectory is null)
+            WithLock(stateDirectory, () => ApplyLocked(plan));
+        else
+            WithLock(sharedDirectory, () => WithLock(stateDirectory, () => ApplyLocked(plan)));
+    }
+
+    private static void WithLock(string directory, Action action)
+    {
+        var lockKey = OperatingSystem.IsWindows() ? directory.ToUpperInvariant() : directory;
         using var writeLock = new Mutex(false, $"Devkit-{Fingerprint(lockKey)}");
         try { writeLock.WaitOne(); }
         catch (AbandonedMutexException) { } // Ownership transfers to this caller.
-        try { ApplyLocked(plan); }
+        try { action(); }
         finally { writeLock.ReleaseMutex(); }
     }
 
@@ -166,6 +176,8 @@ internal static class ManagedAssets
         {
             foreach (var change in plan)
             {
+                if (change.CheckOnly)
+                    continue;
                 var directory = Path.GetDirectoryName(change.File)!;
                 Directory.CreateDirectory(directory);
                 var temp = Path.Combine(directory, $".devkit-{Guid.NewGuid():N}");

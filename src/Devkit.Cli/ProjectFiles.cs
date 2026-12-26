@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 internal static class ProjectFiles
@@ -9,6 +10,19 @@ internal static class ProjectFiles
 
     internal static string RequireGitRoot() => FindGitRoot(Environment.CurrentDirectory)
         ?? throw new IOException("Run this command inside a Git checkout.");
+
+    internal static string GitCommonDirectory(string root)
+    {
+        var git = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true };
+        foreach (var argument in new[] { "rev-parse", "--path-format=absolute", "--git-common-dir" })
+            git.ArgumentList.Add(argument);
+        using var process = Process.Start(git)!;
+        var directory = process.StandardOutput.ReadToEnd().TrimEnd('\r', '\n');
+        process.WaitForExit();
+        if (process.ExitCode != 0 || !Path.IsPathFullyQualified(directory))
+            throw new IOException($"Could not find the shared Git directory for {root}.");
+        return Path.TrimEndingDirectorySeparator(directory);
+    }
 
     internal static string? FindGitRoot(string path)
     {

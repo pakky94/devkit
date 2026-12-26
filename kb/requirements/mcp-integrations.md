@@ -1,0 +1,45 @@
+# MCP integrations
+
+## Install a named integration
+
+Devkit offers opt-in, named MCP integrations for OpenCode. OfficeIMO is the only integration in the first release. Users can install it globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running OpenCode.
+
+Devkit previews changes before applying them. It manages a pinned OfficeIMO package version and updates only the OpenCode entry it owns. Updates preserve authorized folders and unrelated OpenCode settings. If a manually configured OfficeIMO entry already exists in the target scope, Devkit reports the conflict and leaves that entry intact.
+
+## Supply OfficeIMO's required folders
+
+Devkit passes the user-selected folders to OfficeIMO through `OFFICEIMO_MCP_ALLOWED_ROOTS`. No folder is authorized implicitly. Machine-specific paths stay out of shared project files. OfficeIMO enforces access to those folders and requires at least one root to start.
+
+A leading `~`, `$HOME`, or `${HOME}` path component resolves to the current user's home directory, including when entered directly in an interactive folder prompt.
+
+When a project has its own OfficeIMO setup, that setup replaces the global setup for the project. Its roots are never combined with or inherited from the global setup. If the project setup has no authorized roots, OfficeIMO is unavailable in that project. A project with no OfficeIMO setup uses the global setup if one is configured with authorized roots.
+
+## Use OfficeIMO's native tools
+
+Agents can use OfficeIMO's native tools, including document inspection, search, fetch, and conversion. Devkit does not add a file permission system, filter tools, or change OfficeIMO's write and overwrite behavior.
+
+**Scenario:** Given a global setup with `~/WorkDocs` and a project setup with `~/ClientDocs`, when OpenCode starts OfficeIMO for the project, the server receives only `~/ClientDocs` as its allowed root. OfficeIMO applies its own rules to exports there and rejects requests for files in `~/WorkDocs`.
+
+## Setup and updates
+
+In interactive `devkit init`, OfficeIMO is unchecked for a new installation. Installing requires at least one saved or newly selected folder. When adding the first folder, setup suggests the project checkout. `devkit init [path] --mcp officeimo` requires at least one explicit `--root` in non-interactive use. It accepts multiple roots, resolves relative paths against the target checkout, and applies the same setup and conflict rules as standalone MCP installation.
+
+When a Devkit-managed OfficeIMO registration is present in the checkout, interactive `init` labels it installed and checks it by default. With OfficeIMO highlighted, Right opens the folder panel, which lists the saved choices and lets users add, edit, or delete individual paths. Left returns to the feature list with the current selections and folder edits intact. Enter on the feature list continues setup without opening the folder panel or changing an untouched installation. Folder changes require at least one path and are saved only after confirmation.
+
+Unchecking an installed OfficeIMO entry in interactive `init` previews removal of the project registration. After confirmation, Devkit removes its OpenCode server entry and stops tracking it in that checkout. It preserves unrelated settings, local folder choices, and global registrations. A manually configured or locally edited entry is not removed. Omitting `--mcp` in non-interactive `init` does not remove a registration.
+
+**Scenario:** Given a project with an OfficeIMO setup, when the user runs `devkit init . --mcp officeimo --root . --root "$HOME/Downloads/project-docs"`, OfficeIMO receives the checkout and the dedicated downloads folder. A file under that downloads folder is available to the project agent through OfficeIMO; Downloads itself is not added.
+
+`devkit mcp install officeimo --root <folder>` configures the current checkout; `--global` configures the OpenCode user. Repeat `--root` to supply multiple folders, and rerun install to replace the list. `devkit mcp update officeimo` refreshes the pinned registration in the selected scope without changing the folder list. Both commands support `--dry-run`. The first release pins `OfficeIMO.Tool@4.0.1`.
+
+## Restore local files in another worktree
+
+Project MCP installation saves the user's folder choices outside tracked files, in Git metadata shared by linked worktrees of the clone. The generated OfficeIMO folder list stays ignored in each worktree. Relative paths resolve from that worktree's root, including when restore is run from a subdirectory. Absolute paths remain fixed, even if they point inside the original checkout. Home-relative paths resolve from the user's home.
+
+`devkit restore [--dry-run]` rebuilds the current worktree's ignored folder list for a Devkit-managed OfficeIMO registration. It preserves OpenCode configuration and the install manifests. If the clone has no saved choices, restore reports how to supply them and leaves any existing folder list alone. Existing installs require the user to confirm the intended original paths once by rerunning setup; Devkit does not infer them from an old resolved list. Separate clones and global MCP setups do not share these choices.
+
+**Scenario:** Given a clone configured with `.` and `/home/user/Downloads/project-docs`, when the user runs restore in a linked worktree with the managed registration checked out, OfficeIMO receives the linked worktree root and `/home/user/Downloads/project-docs`. The original checkout is not added.
+
+Standalone disable and uninstall commands remain open.
+
+See the [integration decision](../decisions/curate-mcp-integrations.md) for the rationale.

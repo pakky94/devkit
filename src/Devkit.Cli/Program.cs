@@ -8,6 +8,9 @@ try
     {
         ["init", .. var options] => ProjectSetup.Init(options),
         ["agents", "install", .. var options] => GlobalAgents.Install(options),
+        ["mcp", "install" or "update", ..] => McpIntegrations.Run(args[1], args[2..]),
+        ["restore"] => ProjectSetup.Restore(dryRun: false),
+        ["restore", "--dry-run"] => ProjectSetup.Restore(dryRun: true),
         ["update", "--global"] => GlobalAgents.Update(dryRun: false),
         ["update", "--global", "--dry-run"] or ["update", "--dry-run", "--global"] => GlobalAgents.Update(dryRun: true),
         ["update"] => ProjectSetup.Update(dryRun: false),
@@ -61,7 +64,7 @@ static int Search(string query)
 
 static int Usage(TextWriter output, int exitCode)
 {
-    output.WriteLine(ProjectSetup.Usage + "\n  " + GlobalAgents.InstallUsage
-        + "\n  devkit update [--global] [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
+    output.WriteLine(ProjectSetup.Usage + "\n  " + GlobalAgents.InstallUsage + "\n  " + McpIntegrations.Usage
+        + "\n  devkit restore [--dry-run]\n  devkit update [--global] [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
     return exitCode;
 }

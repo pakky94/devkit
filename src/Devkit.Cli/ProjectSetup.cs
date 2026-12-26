@@ -6,7 +6,8 @@ using static ProjectFiles;
 internal static class ProjectSetup
 {
     internal static string Usage =>
-        "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... [--dry-run]"
+        "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... "
+        + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--dry-run]"
         + $"\n    Bundles: {string.Join(", ", Bundles.Keys)}";
     private const string ManifestPath = ".devkit/project.json";
     private const string KbSkillTarget = ".agents/skills/kb-guide/SKILL.md";
@@ -40,6 +41,9 @@ internal static class ProjectSetup
         var dryRun = false;
         var includeKb = false;
         var includeOpenCode = false;
+        var includeOfficeImo = false;
+        var removeOfficeImo = false;
+        var officeImoFolders = new List<string>();
         var selectedBundles = new HashSet<string>(StringComparer.Ordinal);
         string? path = null;
         string? kbOption = null;
@@ -51,6 +55,15 @@ internal static class ProjectSetup
                 case "--dry-run" when !dryRun: dryRun = true; break;
                 case "--kb" when !includeKb: includeKb = true; break;
                 case "--opencode" when !includeOpenCode: includeOpenCode = true; break;
+                case "--mcp" when !includeOfficeImo && i + 1 < options.Length && options[i + 1] == McpIntegrations.Name:
+                    includeOfficeImo = true;
+                    i++;
+                    break;
+                case "--mcp":
+                    return InitUsage("--mcp requires officeimo and can be selected once.");
+                case "--root" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
+                    officeImoFolders.Add(options[++i]);
+                    break;
                 case "--bundle":
                     if (i + 1 == options.Length || options[i + 1].StartsWith('-'))
                         return InitUsage("--bundle requires a bundle name.");
@@ -70,10 +83,14 @@ internal static class ProjectSetup
         }
         if (kbOption is not null && !includeKb)
             return InitUsage("--kb-dir requires --kb.");
+        if (includeOfficeImo && officeImoFolders.Count == 0)
+            return InitUsage("--mcp officeimo requires at least one --root (use --root . for the project folder).");
+        if (!includeOfficeImo && officeImoFolders.Count > 0)
+            return InitUsage("--root requires --mcp officeimo.");
 
-        var interactive = !includeKb && !includeOpenCode && selectedBundles.Count == 0;
+        var interactive = !includeKb && !includeOpenCode && !includeOfficeImo && selectedBundles.Count == 0;
         if (interactive && (Console.IsInputRedirected || Console.IsOutputRedirected))
-            return InitUsage("Without an interactive terminal, select features with --kb, --opencode, or --bundle.");
+            return InitUsage("Without an interactive terminal, select features with --kb, --opencode, --bundle, or --mcp.");
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path ?? "."));
         var gitRoot = FindGitRoot(root);
@@ -86,28 +103,84 @@ internal static class ProjectSetup
         {
             const string kbChoice = "Markdown knowledge base (with KB skills)";
             const string agentChoice = "OpenCode KB manager agent";
-            var prompt = new MultiSelectionPrompt<string>()
-                .Title("[bold]Devkit setup[/] · Select features to add (existing features stay installed)")
-                .InstructionsText("[grey]Space toggles; Enter continues[/]")
-                .AddChoices(kbChoice, agentChoice);
+            var officeImoInstalled = McpIntegrations.IsProjectInstalled(root);
+            var mcpChoice = officeImoInstalled
+                ? "OfficeIMO MCP server for OpenCode (installed)"
+                : "OfficeIMO MCP server for OpenCode";
+            var title = officeImoInstalled
+                ? "[bold]Devkit setup[/] · Uncheck OfficeIMO to remove it from this project"
+                : "[bold]Devkit setup[/] · Select features to add";
+            List<string> choices = [kbChoice, agentChoice, mcpChoice];
+            var chosen = new HashSet<string>(StringComparer.Ordinal);
             if (existing is null || existing.KnowledgeBase)
-                prompt.Select(kbChoice);
+                chosen.Add(kbChoice);
             if (existing is null || existing.OpenCodeAgent)
-                prompt.Select(agentChoice);
+                chosen.Add(agentChoice);
+            if (officeImoInstalled)
+                chosen.Add(mcpChoice);
             foreach (var (name, assets) in Bundles)
             {
                 var choice = $"Bundle: {name}";
-                prompt.AddChoice(choice);
+                choices.Add(choice);
                 if (existing is not null && assets.Any(asset => existing.Assets.ContainsKey(asset.Target)))
-                    prompt.Select(choice);
+                    chosen.Add(choice);
             }
-            var chosen = AnsiConsole.Prompt(prompt);
+
+            var row = 0;
+            var officeImoRow = choices.IndexOf(mcpChoice);
+            string[]? savedFolders = null;
+            List<string>? draft = null;
+            var instructions = "Space: toggle · Right on OfficeIMO: folders · Enter: continue";
+            while (true)
+            {
+                var (key, focused) = InitMenu.Prompt(title, instructions, choices, row, ConsoleKey.RightArrow, chosen);
+                row = focused;
+                if (key == ConsoleKey.RightArrow)
+                {
+                    if (row != officeImoRow)
+                        continue;
+                    draft ??= [.. LoadSavedFolders()];
+                    EditOfficeImoFolders(root, draft, savedFolders!.Length == 0);
+                    instructions = "Space: toggle · Right on OfficeIMO: folders · Enter: continue";
+                    continue;
+                }
+
+                removeOfficeImo = officeImoInstalled && !chosen.Contains(mcpChoice);
+                includeOfficeImo = chosen.Contains(mcpChoice) &&
+                    (!officeImoInstalled || (draft is not null && !draft.SequenceEqual(savedFolders!)));
+                if (includeOfficeImo)
+                {
+                    officeImoFolders = draft ?? [.. LoadSavedFolders()];
+                    if (officeImoFolders.Count == 0)
+                    {
+                        instructions = "OfficeIMO needs a folder. Right: configure folders · Space: uncheck";
+                        row = officeImoRow;
+                        continue;
+                    }
+                }
+                break;
+            }
+
             includeKb = chosen.Contains(kbChoice);
             includeOpenCode = chosen.Contains(agentChoice);
             foreach (var name in Bundles.Keys)
                 if (chosen.Contains($"Bundle: {name}"))
                     selectedBundles.Add(name);
+
+            string[] LoadSavedFolders()
+            {
+                if (savedFolders is null)
+                {
+                    var gitDirectory = gitRoot is null ? Path.Combine(root, ".git") : GitCommonDirectory(root);
+                    savedFolders = McpLocalSettings.Read(gitDirectory, McpIntegrations.Name).Paths ?? [];
+                }
+                return savedFolders;
+            }
         }
+
+        var commonDirectory = includeOfficeImo
+            ? gitRoot is null ? Path.Combine(root, ".git") : GitCommonDirectory(root)
+            : null;
 
         if (includeOpenCode && GlobalAgents.IsInstalled(GlobalAgents.KbManager))
         {
@@ -195,6 +268,10 @@ internal static class ProjectSetup
         }
         if (changed)
             plan.Add(ManifestChange(manifestFile, next, manifestText));
+        if (commonDirectory is not null)
+            plan.AddRange(McpIntegrations.PlanProjectInstall(root, officeImoFolders, commonDirectory, hasGit: gitRoot is not null));
+        if (removeOfficeImo)
+            McpIntegrations.PlanProjectRemoval(root, plan);
 
         if (kbSummary is not null && (interactive || plan.Count > 0))
             Console.WriteLine(kbSummary);
@@ -210,7 +287,68 @@ internal static class ProjectSetup
         }
         if (gitRoot is null && !InitGit(root))
             return 1;
-        Apply(plan);
+        Apply(plan, Path.Combine(root, ".devkit"), commonDirectory);
+        return 0;
+    }
+
+    private static void EditOfficeImoFolders(string root, List<string> folders, bool showLegacy)
+    {
+        if (showLegacy && folders.Count == 0)
+        {
+            var legacy = McpIntegrations.LegacyProjectFolders(root);
+            if (legacy.Length > 0)
+            {
+                Console.WriteLine("Re-enter the OfficeIMO folders to save them for other worktrees. Use '.' for this checkout.");
+                foreach (var folder in legacy)
+                    Console.WriteLine($"  Previous OfficeIMO folder: {folder}");
+            }
+        }
+
+        var row = 0;
+        while (true)
+        {
+            var (key, focused) = InitMenu.Prompt("[bold]OfficeIMO folders[/]",
+                "Enter: add or edit a folder · Left: return to features", ["Add folder", .. folders], row, ConsoleKey.LeftArrow);
+            row = focused;
+            if (key == ConsoleKey.LeftArrow)
+                return;
+            if (row == 0)
+            {
+                folders.Add(PromptOfficeImoFolder("New OfficeIMO folder", folders.Count == 0 ? "." : null));
+                continue;
+            }
+
+            var index = row - 1;
+            var (action, actionRow) = InitMenu.Prompt($"[bold]OfficeIMO folder[/]: {Markup.Escape(folders[index])}",
+                "Enter: choose · Left: return to folders", ["Edit folder", "Delete folder"], 0, ConsoleKey.LeftArrow);
+            if (action == ConsoleKey.LeftArrow)
+                continue;
+            if (actionRow == 0)
+                folders[index] = PromptOfficeImoFolder("Edit OfficeIMO folder", folders[index]);
+            else
+                folders.RemoveAt(index);
+        }
+    }
+
+    private static string PromptOfficeImoFolder(string title, string? defaultPath = null)
+    {
+        var prompt = new TextPrompt<string>($"{title} (absolute or relative to the project):");
+        if (defaultPath is not null)
+            prompt.DefaultValue(defaultPath);
+        return AnsiConsole.Prompt(prompt);
+    }
+
+    internal static int Restore(bool dryRun)
+    {
+        var root = RequireGitRoot();
+        var commonDirectory = GitCommonDirectory(root);
+        var plan = new List<Change>();
+        McpIntegrations.PlanRestore(root, commonDirectory, plan);
+        ShowPlan(root, plan);
+        if (!dryRun)
+            Apply(plan, Path.Combine(root, ".devkit"), commonDirectory);
+        if (plan.Count == 0)
+            Console.WriteLine("No local files to restore.");
         return 0;
     }
 
