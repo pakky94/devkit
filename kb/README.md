@@ -11,5 +11,6 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Requirement discovery](requirements/requirement-discovery.md) | How `kb-grill` is installed and when interview answers become canonical requirements. |
 | [Keep the KB in the project repository](decisions/keep-kb-in-project-repository.md) | Why project knowledge shares the code's review history and why the KB layout stays flexible. |
 | [Curate Devkit's MCP integrations](decisions/curate-mcp-integrations.md) | Why Devkit ships named integrations and gives project configuration precedence. |
+| [Test CLI behavior through commands](decisions/test-cli-through-commands.md) | How tests exercise Devkit and when to introduce injectable dependencies. |
 
 For commands and usage, see the [Devkit README](../README.md).

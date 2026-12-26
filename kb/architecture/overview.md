@@ -11,6 +11,10 @@ Devkit separates the toolkit clone, installed agent guidance, and project-owned 
 - [MCP setup](../../src/Devkit.Cli/McpIntegrations.cs) registers a pinned OfficeIMO command in OpenCode's global or project configuration. `devkit init` uses the same project install plan as `devkit mcp install`, applying it with the other selected project changes. A separate `.devkit/mcp.json` tracks the entry's fingerprint, and [JSONC edits](../../src/Devkit.Cli/OpenCodeJson.cs) preserve surrounding settings.
 - [Local MCP settings](../../src/Devkit.Cli/McpLocalSettings.cs) store each integration's unresolved paths under `devkit/mcp/` in Git's shared directory. `devkit restore` verifies the worktree's managed registration and uses those choices to rebuild the Git-ignored `.devkit/officeimo/roots`. OpenCode reads that file through substitution and starts the process; OfficeIMO handles its tools and file access.
 
+## CLI verification
+
+The [root solution](../../Devkit.slnx) includes both executables and the [CLI tests](../../tests/Devkit.Cli.Tests/). The tests stage the built CLI and toolkit in the same relative layout as a published checkout and invoke it in temporary directories. See [the CLI testing decision](../decisions/test-cli-through-commands.md) and [build and test commands](../../README.md#build-and-test).
+
 ## Project knowledge
 
 The KB is project-owned Markdown. Setup can create a landing page and, for a new or empty KB, copy optional page templates. Those files are outside the managed update boundary. The CLI keeps the configured KB directory [inside the project checkout](../../src/Devkit.Cli/ProjectFiles.cs); see the [storage and layout decision](../decisions/keep-kb-in-project-repository.md) for the rationale.

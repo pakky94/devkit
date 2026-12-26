@@ -165,10 +165,22 @@ devkit kb search "retry policy"
 
 Search is case-insensitive, reads Markdown directly, and prints project-relative paths and line numbers. No matches is a successful search with no output.
 
+## Build and test
+
+From the repository root, with the same .NET and Git prerequisites as installation:
+
+```sh
+dotnet build Devkit.slnx
+dotnet test Devkit.slnx
+```
+
+The CLI tests run Devkit in temporary directories with an isolated OpenCode configuration.
+
 ## Repository layout
 
 - `src/Devkit.Cli/`: .NET CLI and interactive setup.
 - `src/Devkit.Launcher/`: optional global tool that forwards commands to the local clone.
+- `tests/Devkit.Cli.Tests/`: xUnit tests for CLI behavior.
 - `toolkit/skills/`: reusable Agent Skills.
 - `toolkit/agents/`: dedicated agent definitions.
 - `toolkit/templates/`: Markdown scaffolded by `devkit init`.
