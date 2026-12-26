@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Devkit.Jira;
 using static ProjectFiles;
 
 try
@@ -11,6 +12,11 @@ try
         ["features", "status", .. var options] => ProjectSetup.ListFeatures(options, showStatus: true),
         ["remove", .. var options] => ProjectSetup.Remove(options),
         ["agents", "install", .. var options] => GlobalAgents.Install(options),
+        ["mcp", "serve", "jira"] => await JiraMcp.ServeAsync(),
+        ["mcp", "configure", "jira", .. var options] => await McpIntegrations.ConfigureJiraAsync(options),
+        ["mcp", "describe", "jira", .. var options] => McpIntegrations.DescribeJira(options),
+        ["mcp", "settings", "jira", .. var options] => McpIntegrations.PrintJiraSettings(options),
+        ["mcp", "install" or "update", "jira", .. var options] => McpIntegrations.RunJira(args[1], options),
         ["mcp", "describe", .. var options] => McpIntegrations.Describe(options),
         ["mcp", "settings", .. var options] => McpIntegrations.PrintProjectSettings(options),
         ["mcp", "install" or "update", ..] => McpIntegrations.Run(args[1], args[2..]),
@@ -26,7 +32,7 @@ try
         _ => Usage(Console.Error, 2)
     };
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or JsonException)
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or JsonException or JiraException)
 {
     Console.Error.WriteLine($"devkit: {error.Message}");
     return 1;

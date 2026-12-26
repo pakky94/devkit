@@ -97,6 +97,23 @@ If you set up OfficeIMO before `devkit restore` was available, rerun setup once 
 devkit mcp install officeimo --root . --root "$HOME/Downloads/project-docs"
 ```
 
+## Configure Jira for OpenCode
+
+Devkit includes a read-only MCP for self-hosted Jira with PAT authentication. Jira setup currently runs on a Linux desktop with `xdg-open`, `secret-tool`, and an unlocked Secret Service keyring. Run these commands on the machine that runs OpenCode:
+
+```sh
+# Make the server available to OpenCode, then set up a connection in this checkout.
+devkit mcp install jira
+devkit mcp configure jira --name client-a --url https://jira.example.com/jira
+devkit mcp settings jira --json
+```
+
+In the browser, review the destination, enter the PAT, select checkout approval, and choose **Test and save**. OpenCode can also open this form through Jira's `open_setup` tool. Enter the PAT only in the browser. To reuse a saved connection, choose its name and approve it from the new checkout. The browser also offers **Remove checkout approval**.
+
+Approve multiple names to use more than one Jira instance in a checkout. Agents must name the connection for each read when several are approved. Linked worktrees share approvals. You can commit `.devkit/jira-connections.json`, a JSON array such as `["client-a", "client-b"]`, to suggest names during setup. It grants no access. Keep the generated Jira registration and its `.devkit/jira-mcp.json` manifest local if you use project registration: the command contains this machine's Devkit path.
+
+Alternatively, run `devkit mcp install jira --global` to register the server once for OpenCode. A global registration still requires local approval for each checkout. `devkit remove --mcp jira` removes a project registration; use the browser to remove checkout approval as well. The MCP can search with JQL, fetch an issue by key, and read comments under the Jira account's permissions.
+
 ## Initialize a project
 
 Run `devkit init` in a project root, or `devkit init ./new-project` to set up a new Git checkout. Select features with Space and continue with Enter. If you select the Markdown KB, choose an existing directory to adopt or a new one to create (default: `kb/`). Review the preview before applying.

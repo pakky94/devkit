@@ -6,7 +6,7 @@
 
 ## Remove only selected project features
 
-`devkit remove` takes explicit selections: `--kb`, `--opencode`, `--bundle <name>`, or `--mcp officeimo`. It supports multiple selections and `--dry-run`. For guidance and bundles, it removes only files recorded in the project manifest. It can stop tracking a missing file; a locally edited managed file blocks the whole removal. Retrying removal after a successful uninstall leaves the project unchanged.
+`devkit remove` takes explicit selections: `--kb`, `--opencode`, `--bundle <name>`, or `--mcp <name>`. It supports multiple selections and `--dry-run`. For guidance and bundles, it removes only files recorded in the project manifest. It can stop tracking a missing file; a locally edited managed file blocks the whole removal. Retrying removal after a successful uninstall leaves the project unchanged.
 
 Removing KB guidance only removes Devkit's block from a shared `AGENTS.md`. It preserves surrounding content, the configured KB directory, and all KB pages. Removing the project OpenCode agent leaves any global copy in place. [OfficeIMO removal](mcp-integrations.md#setup-and-updates) preserves unrelated configuration and the saved local folder choices.
 
