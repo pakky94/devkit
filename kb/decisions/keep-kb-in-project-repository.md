@@ -14,7 +14,7 @@ Keep the KB in the project checkout at a configurable location. Use a short inde
 
 - **Separate Git repository:** Would let knowledge follow different access rules or ownership, but would add a second history and a synchronization step.
 - **Mandatory wiki layout:** Would make KBs more uniform, but would impose a structure on projects that already have canonical documentation. Optional page templates provide a starting point.
-- **Per-task archive:** Would collect task history in the KB, but would duplicate routine records already kept in issues and PRs. Record durable decisions and link to that history when useful.
+- **Per-task archive:** Would collect task history in the KB, but would duplicate routine records already kept in issues and PRs. Record durable decisions and link to that history when useful. This does not preclude an optional, lightweight [future-work backlog](../requirements/future-work-backlog.md) for ideas not yet ready for the normal tracker; that backlog is not an archive and picked-up work leaves it.
 
 ## Consequences
 

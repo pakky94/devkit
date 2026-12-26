@@ -14,4 +14,10 @@ Link requirements by capability. Describe the approved behavior and show how to 
 
 Link records for significant choices, including their rationale, consequences, and any replacements.
 
+## Optional future-work backlog
+
+If useful, keep future ideas that are not ready for the normal work tracker in a lightweight `backlog.md` page. Add ideas only when asked, with a concise title and brief context; priority and other planning fields are optional. When work is picked up, move it to the normal tracker or workflow and remove it from the backlog.
+
+- **[Idea title]** — [Brief context: why this may be useful.]
+
 Use existing canonical docs where available. Add pages or folders only when they help readers find and maintain a topic.
