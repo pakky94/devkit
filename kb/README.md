@@ -12,6 +12,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Project feature management](requirements/project-feature-management.md) | How scripts discover, inspect, and remove project features. |
 | [Requirement discovery](requirements/requirement-discovery.md) | How `kb-grill` is installed and when interview answers become canonical requirements. |
 | [Future-work backlog](requirements/future-work-backlog.md) | An optional lightweight convention for capturing and triaging future ideas. |
+| [Future-work items](backlog.md) | Ideas captured for possible future work. |
 | [Keep the KB in the project repository](decisions/keep-kb-in-project-repository.md) | Why project knowledge shares the code's review history and why the KB layout stays flexible. |
 | [Curate Devkit's MCP integrations](decisions/curate-mcp-integrations.md) | Why Devkit ships named integrations and gives project configuration precedence. |
 | [Require checkout approval for Jira connections](decisions/approve-jira-connections-per-checkout.md) | Why Jira connections are saved once but approved separately for each checkout. |
