@@ -2,7 +2,9 @@
 
 ## Install a named integration
 
-Devkit offers opt-in, named MCP integrations for OpenCode. OfficeIMO is the only integration in the first release. Users can install it globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running OpenCode.
+Devkit offers opt-in, named MCP integrations for OpenCode. The first Devkit release shipped OfficeIMO. The [Jira MCP requirements](jira-mcp.md) cover the first server maintained and shipped with Devkit.
+
+Users can install OfficeIMO globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running OpenCode.
 
 Devkit previews changes before applying them. It manages a pinned OfficeIMO package version and updates only the OpenCode entry it owns. Updates preserve authorized folders and unrelated OpenCode settings. If a manually configured OfficeIMO entry already exists in the target scope, Devkit reports the conflict and leaves that entry intact.
 

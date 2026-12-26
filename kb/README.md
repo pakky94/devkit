@@ -7,11 +7,13 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Architecture overview](architecture/overview.md) | How the launcher, CLI, managed assets, and project-owned Markdown fit together. |
 | [OpenCode agent installation](requirements/agent-installation.md) | Global installs and updates, including whether they can remove or replace a project copy. |
 | [MCP integrations](requirements/mcp-integrations.md) | Opt-in OpenCode setup and OfficeIMO document access. |
+| [Jira MCP](requirements/jira-mcp.md) | Bundled, read-only Jira access, checkout approvals, and browser setup. |
 | [Project bundles](requirements/project-bundles.md) | How projects opt into a group of assets and how installed files are updated. |
 | [Project feature management](requirements/project-feature-management.md) | How scripts discover, inspect, and remove project features. |
 | [Requirement discovery](requirements/requirement-discovery.md) | How `kb-grill` is installed and when interview answers become canonical requirements. |
 | [Keep the KB in the project repository](decisions/keep-kb-in-project-repository.md) | Why project knowledge shares the code's review history and why the KB layout stays flexible. |
 | [Curate Devkit's MCP integrations](decisions/curate-mcp-integrations.md) | Why Devkit ships named integrations and gives project configuration precedence. |
+| [Require checkout approval for Jira connections](decisions/approve-jira-connections-per-checkout.md) | Why Jira connections are saved once but approved separately for each checkout. |
 | [Test CLI behavior through commands](decisions/test-cli-through-commands.md) | How tests exercise Devkit and when to introduce injectable dependencies. |
 
 For commands and usage, see the [Devkit README](../README.md).
