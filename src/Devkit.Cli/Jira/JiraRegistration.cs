@@ -45,6 +45,9 @@ internal static partial class McpIntegrations
 
         if (requireInstalled && (manifest is null || entry is null))
             throw new IOException("Jira is not registered in this scope. Run devkit mcp install jira.");
+        if (!global && FindGitRoot(root) is not null && IsTracked(root, target))
+            throw new IOException($"Jira's command contains a machine-specific path. {target} is tracked by Git; run devkit mcp install jira --global instead.");
+
         var assembly = typeof(McpIntegrations).Assembly.Location;
         var appHost = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "devkit.exe" : "devkit");
         string[] command = File.Exists(appHost)
@@ -77,7 +80,8 @@ internal static partial class McpIntegrations
         if (options.Length == 0)
         {
             Console.WriteLine("jira: Read-only self-hosted Jira tools for OpenCode.");
-            Console.WriteLine("Install: devkit mcp install jira [--global] [--dry-run]");
+            Console.WriteLine("Install for the OpenCode user: devkit mcp install jira --global [--dry-run]");
+            Console.WriteLine("Install for this checkout if its OpenCode config is untracked: devkit mcp install jira [--dry-run]");
             Console.WriteLine("Configure in your browser: devkit mcp configure jira [--name <name>] [--url <https-url>]");
             Console.WriteLine("Read checkout settings: devkit mcp settings jira [--json]");
         }

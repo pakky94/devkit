@@ -13,7 +13,7 @@ internal sealed class JiraSettings(string? checkout)
     private readonly string? commonDirectory = checkout is null ? null : GitCommonDirectory(checkout);
     internal string? Checkout => checkout;
 
-    internal sealed record Connection(string Name, string BaseUrl, Guid Id, Guid Credential)
+    internal sealed record Connection(string Name, string BaseUrl, Guid Id, Guid Credential, string? AccountFingerprint = null)
     {
         internal string SecretKey => Fingerprint($"{BaseUrl}\n{Credential:N}");
     }
@@ -50,8 +50,14 @@ internal sealed class JiraSettings(string? checkout)
     internal Guid[] Approved(State state)
     {
         var key = CheckoutKey(create: false);
-        return key is not null && state.Approvals.TryGetValue(key, out var ids) ? ids : [];
+        return key is not null && state.Approvals.TryGetValue(key, out var ids)
+            ? state.Connections.Where(connection => HasVerifiedAccount(connection) && ids.Contains(connection.Id))
+                .Select(connection => connection.Id).ToArray()
+            : [];
     }
+
+    private static bool HasVerifiedAccount(Connection connection) =>
+        connection.AccountFingerprint is { } fingerprint && Regex.IsMatch(fingerprint, @"\A[0-9A-F]{64}\z");
 
     internal string[] Expected()
     {
@@ -63,22 +69,21 @@ internal sealed class JiraSettings(string? checkout)
             : [];
     }
 
-    internal void Save(State state, FileText? original, Connection connection, bool approved)
+    internal void Save(State state, FileText? original, Connection connection, bool? approved)
     {
         var approvals = new Dictionary<string, Guid[]>(state.Approvals, StringComparer.Ordinal);
         var previous = state.Find(connection.Name);
         if (previous is not null && previous.Id != connection.Id)
         {
-            // Repointing a name does not carry its existing checkout approvals to the new destination.
+            // A replacement connection must be approved independently of the old URL and account.
             foreach (var (key, ids) in state.Approvals)
                 approvals[key] = ids.Where(id => id != previous.Id).ToArray();
         }
 
-        var checkoutKey = CheckoutKey(create: approved);
-        if (checkoutKey is not null)
+        if (approved is bool grant && CheckoutKey(create: grant) is { } checkoutKey)
         {
             var ids = approvals.GetValueOrDefault(checkoutKey, []).Where(id => id != connection.Id).ToArray();
-            if (approved)
+            if (grant)
                 approvals[checkoutKey] = [.. ids, connection.Id];
             else if (ids.Length > 0)
                 approvals[checkoutKey] = ids;

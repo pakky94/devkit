@@ -21,8 +21,7 @@ internal static class JiraSetupPage
         name ??= expected.Length == 1 ? expected[0] : null;
         var connection = name is null ? null : state.Find(name);
         address = address is null ? connection?.BaseUrl : JiraSettings.BaseUri(address).AbsoluteUri;
-        approve ??= connection is not null && settings.Approved(state).Contains(connection.Id);
-        if (settings.Checkout is null && approve.Value)
+        if (settings.Checkout is null && approve is true)
             throw new JiraException("Open setup inside the checkout you want to approve.");
 
         using var listener = Listen(out var origin);
@@ -55,7 +54,7 @@ internal static class JiraSetupPage
 
                 if (request.HttpMethod == "GET")
                 {
-                    await SendAsync(context, Form(settings, state, expected, name, address, approve.Value), deadline.Token);
+                    await SendAsync(context, Form(settings, state, expected, name, address, approve is true), deadline.Token);
                     continue;
                 }
                 if (request.HttpMethod != "POST" || request.Headers["Origin"] != origin ||
@@ -81,7 +80,7 @@ internal static class JiraSetupPage
                 catch (Exception error) when (error is JiraException or IOException or UnauthorizedAccessException)
                 {
                     var message = error is JiraException ? error.Message : "Could not save settings. Close this tab and reopen setup.";
-                    await SendAsync(context, Form(settings, state, expected, submittedName, submittedAddress, checkedApproval, message),
+                    await SendAsync(context, Form(settings, state, expected, submittedName, submittedAddress, approve is true, message),
                         deadline.Token);
                 }
             }
@@ -123,15 +122,17 @@ internal static class JiraSetupPage
             throw new JiraException("Enter a PAT for this Jira URL. Saved PATs aren't reused at new addresses.");
         if (hasNewPat && !JiraApi.ValidToken(pat))
             throw new JiraException("Enter a valid Jira PAT without whitespace.");
-        var candidate = new JiraSettings.Connection(name, baseUri.AbsoluteUri, sameDestination ? previous!.Id : Guid.NewGuid(),
-            hasNewPat ? Guid.NewGuid() : previous!.Credential);
-        var token = hasNewPat ? pat : await JiraSecrets.ReadAsync(candidate.SecretKey, cancellationToken);
-        await new JiraApi(baseUri, token).TestAsync(cancellationToken);
+        var token = hasNewPat ? pat : await JiraSecrets.ReadAsync(previous!.SecretKey, cancellationToken);
+        var account = await new JiraApi(baseUri, token).AccountFingerprintAsync(cancellationToken);
+        var sameConnection = sameDestination && previous!.AccountFingerprint == account;
+        var replacement = previous is not null && !sameConnection;
+        var candidate = new JiraSettings.Connection(name, baseUri.AbsoluteUri, sameConnection ? previous!.Id : Guid.NewGuid(),
+            hasNewPat ? Guid.NewGuid() : previous!.Credential, account);
         try
         {
             if (hasNewPat)
                 await JiraSecrets.StoreAsync(candidate.SecretKey, token, cancellationToken);
-            settings.Save(state, original, candidate, approve);
+            settings.Save(state, original, candidate, approve && !replacement ? true : null);
         }
         catch
         {
@@ -141,6 +142,8 @@ internal static class JiraSetupPage
         }
         if (hasNewPat && previous is not null)
             await ClearOldPatAsync(previous.SecretKey);
+        if (replacement)
+            return "Jira connection saved. Previous checkout approvals were removed. Reopen setup to approve this URL and account.";
         return approve ? "Jira connection saved and approved for this checkout." : "Jira connection saved.";
     }
 
@@ -207,7 +210,7 @@ internal static class JiraSetupPage
     }
 
     private static string Form(JiraSettings settings, JiraSettings.State state, string[] expected, string? name, string? address,
-        bool approve, string? message = null)
+        bool suggestApproval, string? message = null)
     {
         var options = string.Concat(state.Connections.Select(connection => connection.Name).Concat(expected)
             .Distinct().Order(StringComparer.Ordinal).Select(value => $"<option value=\"{Encode(value)}\"></option>"));
@@ -217,7 +220,8 @@ internal static class JiraSetupPage
                 $"{(approvedIds.Contains(connection.Id) ? " (approved here)" : "")}</li>"));
         var checkout = settings.Checkout is null ? "<p>Saved connections are available to approve in individual checkouts.</p>" : $"""
             <p>Checkout: <code>{Encode(settings.Checkout)}</code></p>
-            <label><input type="checkbox" name="approve" {(approve ? "checked" : "")}> Approve this connection for this checkout</label>
+            {(suggestApproval ? "<p>The setup draft requests approval for this checkout.</p>" : "")}
+            <label><input type="checkbox" name="approve"> Approve this connection for this checkout</label>
             """;
         var revoke = settings.Checkout is null ? "" : """<button name="action" value="revoke" formnovalidate>Remove checkout approval</button>""";
         return $"""
@@ -230,7 +234,8 @@ internal static class JiraSetupPage
               <p><label>Jira base URL <input name="address" type="url" value="{Encode(address)}" maxlength="2048"></label></p>
               <p><label>Personal access token <input name="pat" type="password" maxlength="4096" autocomplete="off"></label></p>
               <p>Leave the URL and PAT blank to use the destination listed above for a saved connection.
-                Changing a saved URL requires a new PAT and removes prior approvals for that connection.</p>
+                Changing a saved URL requires a new PAT. Changing the URL or account, or verifying a saved connection
+                for the first time, removes prior approvals. Reopen setup to approve the updated connection.</p>
               {checkout}
               <p><button name="action" value="save">Test and save</button> {revoke}
                 <button name="action" value="cancel" formnovalidate>Cancel</button></p>
@@ -246,7 +251,8 @@ internal static class JiraSetupPage
         response.ContentType = "text/html; charset=utf-8";
         response.Headers["Cache-Control"] = "no-store";
         response.Headers["Content-Security-Policy"] = "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-        response.Headers["Referrer-Policy"] = "no-referrer";
+        // A no-referrer policy causes Chromium form POSTs to send Origin: null.
+        response.Headers["Referrer-Policy"] = "same-origin";
         response.Headers["X-Content-Type-Options"] = "nosniff";
         var content = Encoding.UTF8.GetBytes($"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Devkit Jira setup</title><h1>Devkit Jira setup</h1>{body}</html>");
         response.ContentLength64 = content.Length;

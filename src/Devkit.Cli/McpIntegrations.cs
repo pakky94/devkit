@@ -297,8 +297,8 @@ internal static partial class McpIntegrations
                 plan.Add(new Change(ignoreFile, IgnoreContent));
             else if (currentIgnore is null || NormalizeLines(currentIgnore.Text) != IgnoreContent)
                 throw new IOException($"Expected {ignoreFile} to contain only '/roots'.");
-            if (hasGit)
-                EnsureUntracked(root);
+            if (hasGit && IsTracked(root, RootsPath))
+                throw new IOException($"Cannot store machine-specific folders in {RootsPath}: the file must be untracked.");
         }
 
         var rootsFile = FileTarget(root, RootsPath);
@@ -317,17 +317,18 @@ internal static partial class McpIntegrations
         return folders;
     }
 
-    private static void EnsureUntracked(string root)
+    private static bool IsTracked(string root, string target)
     {
         var git = new ProcessStartInfo("git") { WorkingDirectory = root, RedirectStandardOutput = true };
         git.ArgumentList.Add("ls-files");
         git.ArgumentList.Add("--");
-        git.ArgumentList.Add(RootsPath);
+        git.ArgumentList.Add(target);
         using var process = Process.Start(git)!;
         var files = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
-        if (process.ExitCode != 0 || files.Length > 0)
-            throw new IOException($"Cannot store machine-specific folders in {RootsPath}: the file must be untracked.");
+        if (process.ExitCode != 0)
+            throw new IOException($"Could not check whether {target} is tracked by Git.");
+        return files.Length > 0;
     }
 
     private static FileText? ReadIfPresent(string file) => File.Exists(file) ? FileText.Read(file) : null;

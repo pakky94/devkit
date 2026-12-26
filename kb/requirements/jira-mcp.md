@@ -4,6 +4,8 @@
 
 Devkit maintains the Jira MCP server in this repository and delivers it through the normal Devkit install and update flow. Users opt in to the named `jira` integration, and OpenCode starts it locally without a separate server install.
 
+Registration in OpenCode's user configuration is the recommended setup and still requires explicit checkout approval. A project registration contains the machine's Devkit executable path. Devkit refuses to add or update it in tracked OpenCode configuration.
+
 ## Read issues from self-hosted Jira
 
 The first release supports self-hosted Jira with personal access token (PAT) authentication. The server exposes paginated JQL search, issue lookup by key with the issue description, and comment reads. Jira enforces the account's permissions. The MCP exposes no Jira write tools.
@@ -11,6 +13,8 @@ The first release supports self-hosted Jira with personal access token (PAT) aut
 ## Approve named connections per checkout
 
 A Devkit user can save multiple named Jira connections. Each connection has its own Jira base URL and PAT. A checkout can use zero, one, or several of those connections. The user explicitly approves each connection for the checkout, and linked worktrees of the same clone share those approvals. A repository may declare expected connection names, but a declaration does not grant access. A globally saved connection is available to select; there is no global fallback for a checkout with no approval.
+
+Approval applies to the saved Jira server and account. Replacing a PAT for the same account at the same address keeps existing approvals. Changing the address or account clears the old approvals; reopen setup to approve the replacement connection in each checkout. Settings saved before account verification require verification and fresh approval. Users can verify a saved PAT at the original address.
 
 With one approved connection, a tool call can omit the connection name. With several approved connections, every Jira read call must name one of them. A failed connection never causes a request to switch to another connection.
 

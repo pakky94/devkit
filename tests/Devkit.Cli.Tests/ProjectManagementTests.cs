@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Devkit.Cli.Tests;
@@ -133,6 +134,33 @@ public sealed class ProjectManagementTests
         Assert.DoesNotContain("\"jira\"", File.ReadAllText(config));
         Assert.DoesNotContain("\"officeimo\"", File.ReadAllText(config));
         Assert.Empty(await ReadInstalledFeatures(workspace, workspace.Root));
+    }
+
+    [Fact]
+    public async Task JiraUsesGlobalRegistrationWhenProjectConfigIsTracked()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--mcp", "officeimo", "--root", ".")).AssertExitCode(0);
+        const string relativeConfig = ".opencode/opencode.jsonc";
+        var config = Path.Combine(workspace.Root, relativeConfig);
+        var original = File.ReadAllText(config);
+        var git = new ProcessStartInfo("git") { WorkingDirectory = workspace.Root };
+        foreach (var argument in new[] { "add", "--", relativeConfig })
+            git.ArgumentList.Add(argument);
+        using var gitProcess = Process.Start(git)!;
+        await gitProcess.WaitForExitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(0, gitProcess.ExitCode);
+
+        var project = await workspace.Run(workspace.Root, "mcp", "install", "jira");
+        project.AssertExitCode(1);
+        Assert.Contains("devkit mcp install jira --global", project.Error);
+        Assert.False(File.Exists(Path.Combine(workspace.Root, ".devkit", "jira-mcp.json")));
+
+        (await workspace.Run(workspace.Root, "mcp", "install", "jira", "--global")).AssertExitCode(0);
+        Assert.Equal(original, File.ReadAllText(config));
+        using var global = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.OpenCodeConfig, "opencode.jsonc")));
+        var server = global.RootElement.GetProperty("mcp").GetProperty("servers").GetProperty("jira");
+        Assert.Equal("local", server.GetProperty("type").GetString());
     }
 
     [Fact]

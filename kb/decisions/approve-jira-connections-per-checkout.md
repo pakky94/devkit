@@ -10,6 +10,8 @@ A consultant may work with multiple clients' Jira instances, and one checkout ma
 
 Save named Jira connections at the Devkit user level. Require explicit user approval for each connection a checkout can use, and share those approvals across its linked worktrees. A repository can declare which connections it expects, but only the user's approval grants access. When more than one connection is approved, require each Jira read to name the connection.
 
+Keep approvals when a PAT is rotated for the same server and Jira account. A replacement server or account can expose a different set of issues, so it requires fresh checkout approval even if the connection name stays the same.
+
 ## Alternatives and consequences
 
 - **Global default with a project override:** This follows the [OfficeIMO setup](curate-mcp-integrations.md) and saves a setup step, but would expose a default Jira connection in checkouts where the user never selected it.

@@ -16,11 +16,14 @@ internal sealed class JiraApi(Uri baseUri, string token)
     internal static bool ValidToken(string token) =>
         token.Length <= 4096 && Regex.IsMatch(token, @"\A[A-Za-z0-9._~+/-]+=*\z");
 
-    internal async Task TestAsync(CancellationToken cancellationToken)
+    internal async Task<string> AccountFingerprintAsync(CancellationToken cancellationToken)
     {
         using var result = await GetAsync("myself", cancellationToken);
-        if (result.RootElement.ValueKind != JsonValueKind.Object)
-            throw new JiraException("The server did not return a Jira account.");
+        var value = Property(result.RootElement, "key");
+        var key = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 1024 || key.Any(char.IsControl))
+            throw new JiraException("The server did not return a valid Jira Data Center account key.");
+        return ManagedAssets.Fingerprint(key);
     }
 
     internal async Task<object> SearchAsync(string jql, int startAt, int limit, CancellationToken cancellationToken)
