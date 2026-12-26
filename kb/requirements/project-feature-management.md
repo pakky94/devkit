@@ -11,3 +11,7 @@
 Removing KB guidance only removes Devkit's block from a shared `AGENTS.md`. It preserves surrounding content, the configured KB directory, and all KB pages. Removing the project OpenCode agent leaves any global copy in place. [OfficeIMO removal](mcp-integrations.md#setup-and-updates) preserves unrelated configuration and the saved local folder choices.
 
 **Scenario:** Given a project with the KB and `ponytail` installed, when an agent requests removal of both but an installed `ponytail` skill has local edits, Devkit reports the conflict without changing either feature. See the [CLI tests](../../tests/Devkit.Cli.Tests/ProjectManagementTests.cs).
+
+## Diagnose project setup without changing it
+
+`devkit doctor` checks the current checkout's Devkit project manifests, reports tracked files that are missing or locally edited, and checks that a configured KB path is valid and points to an existing directory. It is read-only, reports each issue, and exits nonzero when issues are found. It does not inspect global installs, contact services, or repair files.

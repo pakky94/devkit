@@ -3,6 +3,24 @@ namespace Devkit.Cli.Tests;
 public sealed class CliTests
 {
     [Fact]
+    public async Task DoctorReportsCleanProjectAndTrackedFileChanges()
+    {
+        using var workspace = new CliWorkspace();
+        var install = await workspace.Run(workspace.Root, "init", "--kb");
+        install.AssertExitCode(0);
+
+        var clean = await workspace.Run(workspace.Root, "doctor");
+        clean.AssertExitCode(0);
+        Assert.Contains("no Devkit project problems", clean.Output);
+
+        var skill = Path.Combine(workspace.Root, ".agents", "skills", "kb-guide", "SKILL.md");
+        File.WriteAllText(skill, "local edits\n");
+        var diagnosed = await workspace.Run(workspace.Root, "doctor");
+        diagnosed.AssertExitCode(1);
+        Assert.Contains(".agents/skills/kb-guide/SKILL.md: tracked file has local edits", diagnosed.Output);
+    }
+
+    [Fact]
     public async Task InitPreviewsThenCreatesASearchableKb()
     {
         using var workspace = new CliWorkspace();

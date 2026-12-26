@@ -165,6 +165,7 @@ These commands work without an interactive terminal:
 ```sh
 devkit features list --json                  # discover features and their init arguments
 devkit features status --json                # see what Devkit tracks in this checkout
+devkit doctor                                # check tracked files and configured KB path
 devkit mcp describe officeimo --json        # discover settings and the flags that configure them
 devkit mcp settings officeimo --json        # read the saved OfficeIMO folder choices
 devkit remove --mcp officeimo --dry-run      # preview removal
