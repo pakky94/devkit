@@ -10,6 +10,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Jira MCP](requirements/jira-mcp.md) | Bundled, read-only Jira access, checkout approvals, and browser setup. |
 | [Project bundles](requirements/project-bundles.md) | How projects opt into a group of assets and how installed files are updated. |
 | [Project feature management](requirements/project-feature-management.md) | How scripts discover, inspect, and remove project features. |
+| [Harness selection](requirements/harness-selection.md) | Per-project harness selection in init, feature availability, and retained setup after deselection. |
 | [Requirement discovery](requirements/requirement-discovery.md) | How `kb-grill` is installed and when interview answers become canonical requirements. |
 | [Future-work backlog](requirements/future-work-backlog.md) | An optional lightweight convention for capturing and triaging future ideas. |
 | [Future-work items](backlog.md) | Ideas captured for possible future work. |
