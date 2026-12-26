@@ -3,7 +3,7 @@ using Spectre.Console;
 using static ManagedAssets;
 using static ProjectFiles;
 
-internal static class ProjectSetup
+internal static partial class ProjectSetup
 {
     internal static string Usage =>
         "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... "

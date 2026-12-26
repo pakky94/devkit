@@ -7,9 +7,12 @@ using static ProjectFiles;
 internal static class McpIntegrations
 {
     internal const string Usage =
-        "devkit mcp install officeimo --root <folder> [--root <folder> ...] [--global] [--dry-run]\n"
-        + "  devkit mcp update officeimo [--global] [--dry-run]";
+        "devkit mcp install officeimo " + RootOption + " <folder> [" + RootOption + " <folder> ...] [--global] [--dry-run]\n"
+        + "  devkit mcp update officeimo [--global] [--dry-run]\n"
+        + "  devkit mcp describe <name> [--json]\n"
+        + "  devkit mcp settings <name> [--json]";
     internal const string Name = "officeimo";
+    private const string RootOption = "--root";
     private const string Package = "OfficeIMO.Tool@4.0.1";
     private const string ManifestPath = ".devkit/mcp.json";
     private const string RootsPath = ".devkit/officeimo/roots";
@@ -33,7 +36,7 @@ internal static class McpIntegrations
             {
                 case "--global" when !global: global = true; break;
                 case "--dry-run" when !dryRun: dryRun = true; break;
-                case "--root" when install && i + 1 < options.Length && !options[i + 1].StartsWith("--"):
+                case RootOption when install && i + 1 < options.Length && !options[i + 1].StartsWith("--"):
                     folders.Add(options[++i]);
                     break;
                 default: return ShowUsage();
@@ -74,6 +77,74 @@ internal static class McpIntegrations
         }
     }
 
+    internal static bool IsProjectManaged(string root)
+    {
+        var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
+        return manifest is not null && ProjectConfigPaths.Any(manifest.Assets.ContainsKey);
+    }
+
+    internal static int Describe(string[] options)
+    {
+        if (options is not ([Name] or [Name, "--json"]))
+            return ShowUsage();
+
+        const string description = "OfficeIMO document tools for OpenCode.";
+        const string folderDescription = "Folders OfficeIMO can access. Supply at least one folder. Repeat the flag to replace the full list. "
+            + "Relative paths resolve from the working directory for mcp install; use the checkout root when reusing saved project choices.";
+        string[] installArguments = ["mcp", "install", Name];
+        string[] settingsArguments = ["mcp", "settings", Name];
+        if (options.Length > 1)
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                name = Name,
+                description,
+                installArguments,
+                globalOption = "--global",
+                projectSettingsArguments = settingsArguments,
+                settings = new[]
+                {
+                    new
+                    {
+                        key = "paths", option = RootOption, valueType = "folder",
+                        required = true, repeatable = true, description = folderDescription
+                    }
+                }
+            }));
+        else
+        {
+            Console.WriteLine($"{Name}: {description}");
+            Console.WriteLine($"Install or configure: devkit {string.Join(' ', installArguments)} {RootOption} <folder> [...] [--global] [--dry-run]");
+            Console.WriteLine($"Read project settings: devkit {string.Join(' ', settingsArguments)} [--json]");
+            Console.WriteLine($"  {RootOption} <folder> (required, repeatable): {folderDescription}");
+        }
+        return 0;
+    }
+
+    internal static int PrintProjectSettings(string[] options)
+    {
+        if (options is not ([Name] or [Name, "--json"]))
+            return ShowUsage();
+
+        var root = RequireGitRoot();
+        var (paths, _) = Read(GitCommonDirectory(root), Name);
+        var legacyResolvedPaths = paths is null ? LegacyProjectFolders(root) : [];
+        if (options.Length > 1)
+            Console.WriteLine(JsonSerializer.Serialize(new { paths, legacyResolvedPaths }));
+        else if (paths is not null)
+        {
+            Console.WriteLine("OfficeIMO authorized folders (saved):");
+            foreach (var path in paths)
+                Console.WriteLine($"  {path}");
+        }
+        else
+        {
+            Console.WriteLine("No saved OfficeIMO folder choices for this clone.");
+            foreach (var path in legacyResolvedPaths)
+                Console.WriteLine($"  Previously resolved folder: {path}");
+        }
+        return 0;
+    }
+
     internal static string[] LegacyProjectFolders(string root) =>
         ReadIfPresent(FileTarget(root, RootsPath))?.Text.TrimEnd('\r', '\n').Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
@@ -93,10 +164,9 @@ internal static class McpIntegrations
     {
         var manifestFile = FileTarget(root, ManifestPath);
         var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var (config, configText, source, entry) = ReadRegistration(root, global: false, manifest);
         if (manifest is null)
             return;
-
-        var (config, configText, source, entry) = ReadRegistration(root, global: false, manifest);
         if (entry is null)
             throw new IOException("The managed OfficeIMO entry disappeared while planning removal. Rerun devkit init.");
 

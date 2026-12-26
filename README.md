@@ -113,7 +113,7 @@ devkit init . --bundle ponytail
 devkit init . --kb --mcp officeimo --root .
 ```
 
-`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Re-running `init` can add features, not remove them. Separate KB repositories are not supported.
+`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Omitting features from a scripted `init` leaves them installed. Separate KB repositories are not supported.
 
 After rebuilding the CLI, run `devkit init . --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
 
@@ -134,6 +134,32 @@ In OpenCode, mention `@ponytail`, `@ponytail-review`, or `@ponytail-audit` in yo
 Bundle files are tracked individually. `devkit update` refreshes installed files; rerun `devkit init --bundle <name>` to add any new bundle members. If an unmanaged file blocks installation, review and move it aside before retrying.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
+
+## Manage project features from the CLI
+
+These commands work without an interactive terminal:
+
+```sh
+devkit features list --json                  # discover features and their init arguments
+devkit features status --json                # see what Devkit tracks in this checkout
+devkit mcp describe officeimo --json        # discover settings and the flags that configure them
+devkit mcp settings officeimo --json        # read the saved OfficeIMO folder choices
+devkit remove --mcp officeimo --dry-run      # preview removal
+devkit remove --mcp officeimo
+```
+
+Omit `--json` for text output. `features list` and `mcp describe` also work outside a Git checkout. Status is project-scoped: it reports what Devkit tracks, including entries with local edits, rather than auditing files or including global installs.
+
+To change OfficeIMO's folders, read the current `paths` and pass the **complete desired list** using repeated `--root` arguments. Run the install command from the checkout root so any saved relative paths keep the same meaning:
+
+```sh
+devkit mcp install officeimo --root . --root "$HOME/Work Documents" --dry-run
+devkit mcp install officeimo --root . --root "$HOME/Work Documents"
+```
+
+If `paths` is `null`, Devkit has no saved choices for this clone. `legacyResolvedPaths` may show a previously generated list, which cannot tell you whether the original choices were relative.
+
+Select one or more features with `remove --kb`, `--opencode`, `--bundle <name>`, or `--mcp officeimo`. If a selected managed asset has local edits, Devkit reports the conflict before writing changes. Removing KB guidance keeps the KB pages and configured directory; removing OfficeIMO keeps the saved folder choices. Removal acts on the current checkout and leaves global configuration alone.
 
 ## Update a project's installed assets
 

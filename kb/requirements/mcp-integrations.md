@@ -26,11 +26,17 @@ In interactive `devkit init`, OfficeIMO is unchecked for a new installation. Ins
 
 When a Devkit-managed OfficeIMO registration is present in the checkout, interactive `init` labels it installed and checks it by default. With OfficeIMO highlighted, Right opens the folder panel, which lists the saved choices and lets users add, edit, or delete individual paths. Left returns to the feature list with the current selections and folder edits intact. Enter on the feature list continues setup without opening the folder panel or changing an untouched installation. Folder changes require at least one path and are saved only after confirmation.
 
-Unchecking an installed OfficeIMO entry in interactive `init` previews removal of the project registration. After confirmation, Devkit removes its OpenCode server entry and stops tracking it in that checkout. It preserves unrelated settings, local folder choices, and global registrations. A manually configured or locally edited entry is not removed. Omitting `--mcp` in non-interactive `init` does not remove a registration.
+Unchecking an installed OfficeIMO entry in interactive `init` previews removal of the project registration. The CLI equivalent is `devkit remove --mcp officeimo`, with `--dry-run` to preview. Devkit removes its OpenCode server entry and stops tracking it in that checkout. It preserves unrelated settings, local folder choices, and global registrations. A manually configured or locally edited entry is not removed. Omitting `--mcp` in non-interactive `init` does not remove a registration.
 
 **Scenario:** Given a project with an OfficeIMO setup, when the user runs `devkit init . --mcp officeimo --root . --root "$HOME/Downloads/project-docs"`, OfficeIMO receives the checkout and the dedicated downloads folder. A file under that downloads folder is available to the project agent through OfficeIMO; Downloads itself is not added.
 
 `devkit mcp install officeimo --root <folder>` configures the current checkout; `--global` configures the OpenCode user. Repeat `--root` to supply multiple folders, and rerun install to replace the list. `devkit mcp update officeimo` refreshes the pinned registration in the selected scope without changing the folder list. Both commands support `--dry-run`. The first release pins `OfficeIMO.Tool@4.0.1`.
+
+## Discover supported settings and read saved values
+
+`devkit mcp describe <name> [--json]` works outside Git and before the integration is installed. It identifies each supported setting, its value type, its CLI flag, and whether it is required or repeatable. It also shows how to configure the integration and how to read saved project settings.
+
+`devkit mcp settings <name> [--json]` reads saved project settings, even after the registration is removed. For OfficeIMO, JSON `paths` preserves checkout-relative and home-relative choices, or is `null` when no saved choices exist. In that case `legacyResolvedPaths` can show the generated folder list separately. For an edit, run `mcp install` from the checkout root with the complete desired list so saved relative choices retain their meaning.
 
 ## Restore local files in another worktree
 
@@ -39,7 +45,5 @@ Project MCP installation saves the user's folder choices outside tracked files, 
 `devkit restore [--dry-run]` rebuilds the current worktree's ignored folder list for a Devkit-managed OfficeIMO registration. It preserves OpenCode configuration and the install manifests. If the clone has no saved choices, restore reports how to supply them and leaves any existing folder list alone. Existing installs require the user to confirm the intended original paths once by rerunning setup; Devkit does not infer them from an old resolved list. Separate clones and global MCP setups do not share these choices.
 
 **Scenario:** Given a clone configured with `.` and `/home/user/Downloads/project-docs`, when the user runs restore in a linked worktree with the managed registration checked out, OfficeIMO receives the linked worktree root and `/home/user/Downloads/project-docs`. The original checkout is not added.
-
-Standalone disable and uninstall commands remain open.
 
 See the [integration decision](../decisions/curate-mcp-integrations.md) for the rationale.

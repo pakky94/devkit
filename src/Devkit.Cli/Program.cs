@@ -7,7 +7,12 @@ try
     return args switch
     {
         ["init", .. var options] => ProjectSetup.Init(options),
+        ["features", "list", .. var options] => ProjectSetup.ListFeatures(options, showStatus: false),
+        ["features", "status", .. var options] => ProjectSetup.ListFeatures(options, showStatus: true),
+        ["remove", .. var options] => ProjectSetup.Remove(options),
         ["agents", "install", .. var options] => GlobalAgents.Install(options),
+        ["mcp", "describe", .. var options] => McpIntegrations.Describe(options),
+        ["mcp", "settings", .. var options] => McpIntegrations.PrintProjectSettings(options),
         ["mcp", "install" or "update", ..] => McpIntegrations.Run(args[1], args[2..]),
         ["restore"] => ProjectSetup.Restore(dryRun: false),
         ["restore", "--dry-run"] => ProjectSetup.Restore(dryRun: true),
@@ -64,7 +69,8 @@ static int Search(string query)
 
 static int Usage(TextWriter output, int exitCode)
 {
-    output.WriteLine(ProjectSetup.Usage + "\n  " + GlobalAgents.InstallUsage + "\n  " + McpIntegrations.Usage
+    output.WriteLine(ProjectSetup.Usage + "\n  " + ProjectSetup.ManagementUsage
+        + "\n  " + GlobalAgents.InstallUsage + "\n  " + McpIntegrations.Usage
         + "\n  devkit restore [--dry-run]\n  devkit update [--global] [--dry-run]\n  devkit kb path\n  devkit kb search <query>");
     return exitCode;
 }

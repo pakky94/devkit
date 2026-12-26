@@ -1,0 +1,13 @@
+# Project feature management
+
+## Discover and inspect features without a prompt
+
+`devkit features list` lists the available project features and their `init` arguments, even outside a Git checkout. `devkit features status` resolves the current checkout and shows which features Devkit tracks there. Both commands support `--json`. Status reflects ownership in the project manifests; manual files and global installs do not count as project installations.
+
+## Remove only selected project features
+
+`devkit remove` takes explicit selections: `--kb`, `--opencode`, `--bundle <name>`, or `--mcp officeimo`. It supports multiple selections and `--dry-run`. For guidance and bundles, it removes only files recorded in the project manifest. It can stop tracking a missing file; a locally edited managed file blocks the whole removal. Retrying removal after a successful uninstall leaves the project unchanged.
+
+Removing KB guidance only removes Devkit's block from a shared `AGENTS.md`. It preserves surrounding content, the configured KB directory, and all KB pages. Removing the project OpenCode agent leaves any global copy in place. [OfficeIMO removal](mcp-integrations.md#setup-and-updates) preserves unrelated configuration and the saved local folder choices.
+
+**Scenario:** Given a project with the KB and `ponytail` installed, when an agent requests removal of both but an installed `ponytail` skill has local edits, Devkit reports the conflict without changing either feature. See the [CLI tests](../../tests/Devkit.Cli.Tests/ProjectManagementTests.cs).
