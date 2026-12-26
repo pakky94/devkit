@@ -2,7 +2,7 @@
 
 ## Select a bundle as one feature
 
-A bundle is a named group of project assets from `toolkit/`. Users can choose bundles in interactive setup or pass `devkit init --bundle <name>`. They can combine bundles with each other and with the existing `--kb` and `--opencode` options. New bundles are opt-in. The same preview and unmanaged-file conflict rules apply as for other project assets.
+A bundle is a named group of project assets from `toolkit/`. Users can choose bundles in interactive setup or pass `devkit init --bundle <name>`. They can combine bundles with each other and with the existing `--kb` and `--agent <name>` options. On a project without a saved harness selection, scripted init also requires one or more `--harness` flags. Bundle skills are installed to each selected harness's project skill directory. New bundles are opt-in. The same preview and unmanaged-file conflict rules apply as for other project assets.
 
 **Scenario:** Given a project with an unmanaged file at a bundle destination, installing the bundle reports the conflict before writing any bundle files. Once the conflict is resolved, installing again adds all the untracked members in that bundle.
 

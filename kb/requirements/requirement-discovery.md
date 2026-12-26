@@ -2,9 +2,9 @@
 
 ## Install the interview skill with the KB
 
-`devkit init --kb` installs `kb-grill` as managed project guidance for new and existing KB installations. `devkit update` refreshes an installed copy under the usual managed-asset rules.
+`devkit init --kb` installs `kb-grill` as managed project guidance for new and existing KB installations. On a project with no saved harness selection, pass one or more `--harness` flags; otherwise init reuses the saved selection. `devkit update` refreshes installed copies under the usual managed-asset rules.
 
-**Scenario:** Given a project with an existing KB installation and no `kb-grill` file, rerunning `devkit init . --kb` installs and tracks the skill while preserving the project's KB pages.
+**Scenario:** Given a project with an existing KB installation, a saved OpenCode selection, and no `kb-grill` file, rerunning `devkit init . --kb` installs and tracks the skill while preserving the project's KB pages.
 
 ## Confirm requirements before writing them
 

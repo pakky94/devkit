@@ -6,7 +6,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 |---|---|
 | [Architecture overview](architecture/overview.md) | How the launcher, CLI, managed assets, and project-owned Markdown fit together. |
 | [OpenCode agent installation](requirements/agent-installation.md) | Global installs and updates, including whether they can remove or replace a project copy. |
-| [MCP integrations](requirements/mcp-integrations.md) | Opt-in OpenCode setup and OfficeIMO document access. |
+| [MCP integrations](requirements/mcp-integrations.md) | Opt-in harness-aware project setup and OfficeIMO document access. |
 | [Jira MCP](requirements/jira-mcp.md) | Bundled, read-only Jira access, checkout approvals, and browser setup. |
 | [Project bundles](requirements/project-bundles.md) | How projects opt into a group of assets and how installed files are updated. |
 | [Project feature management](requirements/project-feature-management.md) | How scripts discover, inspect, and remove project features. |

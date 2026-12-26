@@ -16,14 +16,35 @@ internal static partial class McpIntegrations
         var global = options.Contains("--global");
         var root = global ? GlobalAgents.ConfigRoot() : RequireGitRoot();
         var plan = new List<Change>();
-        PlanJira(root, plan, global, requireInstalled: action == "update");
+        var harnesses = global || action == "install"
+            ? [HarnessSupport.OpenCode]
+            : ProjectSetup.SavedHarnesses(root);
+        PlanJira(root, plan, harnesses, global, requireInstalled: action == "update");
         ShowPlan(root, plan);
         if (!options.Contains("--dry-run"))
             Apply(plan, Path.Combine(root, ".devkit"));
         return 0;
     }
 
-    internal static void PlanJira(string root, List<Change> plan, bool global = false, bool remove = false, bool requireInstalled = false)
+    internal static void PlanJira(string root, List<Change> plan, IReadOnlyList<string> harnesses,
+        bool global = false, bool remove = false, bool requireInstalled = false)
+    {
+        if (remove)
+        {
+            PlanJiraRemoval(root, plan, global);
+            return;
+        }
+
+        var selected = global ? [HarnessSupport.OpenCode] : harnesses;
+        if (selected.Count == 0 || selected.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
+            throw new ArgumentException("Select one or more supported harnesses before installing Jira.");
+        if (selected.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal))
+            PlanJiraOpenCode(root, plan, global, requireInstalled);
+        if (!global && selected.Any(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot))
+            PlanJiraOtherHarness(root, plan, requireInstalled);
+    }
+
+    private static void PlanJiraOpenCode(string root, List<Change> plan, bool global, bool requireInstalled)
     {
         var manifestFile = FileTarget(root, JiraManifestPath);
         var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
@@ -32,16 +53,6 @@ internal static partial class McpIntegrations
         var stagedIndex = plan.FindIndex(change => change.File == config);
         if (stagedIndex >= 0)
             source = plan[stagedIndex].Content!;
-
-        if (remove)
-        {
-            if (manifest is null)
-                return;
-            if (entry is not null)
-                StageConfig(OpenCodeJson.Remove(source, JiraServerPath));
-            plan.Add(new Change(manifestFile, null, manifestText));
-            return;
-        }
 
         if (requireInstalled && (manifest is null || entry is null))
             throw new IOException("Jira is not registered in this scope. Run devkit mcp install jira.");
@@ -70,6 +81,76 @@ internal static partial class McpIntegrations
         }
     }
 
+    private static void PlanJiraOtherHarness(string root, List<Change> plan, bool requireInstalled)
+    {
+        const string target = ".mcp.json";
+        string[] serverPath = ["mcpServers", JiraName];
+        var manifestFile = FileTarget(root, JiraManifestPath);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var stagedManifestIndex = plan.FindIndex(change => change.File == manifestFile);
+        if (stagedManifestIndex >= 0)
+            manifest = JsonSerializer.Deserialize<Manifest>(plan[stagedManifestIndex].Content!,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                ?? throw new IOException($"Invalid planned Jira manifest: {manifestFile}");
+        var config = FileTarget(root, target);
+        var original = File.Exists(config) ? FileText.Read(config) : null;
+        var stagedConfigIndex = plan.FindIndex(change => change.File == config);
+        var source = stagedConfigIndex >= 0 ? plan[stagedConfigIndex].Content! : original?.Text ?? "{}\n";
+        var entry = OpenCodeJson.Find(source, serverPath);
+        var value = JsonSerializer.Serialize(new
+        {
+            type = "stdio",
+            command = "devkit",
+            args = new[] { "mcp", "serve", JiraName }
+        });
+        var fingerprint = EntryFingerprint(value);
+        if (entry is not null && (manifest is null || !manifest.Assets.TryGetValue(target, out var saved) ||
+                                  EntryFingerprint(entry) != saved))
+            throw new IOException($"The Jira entry in {target} is unmanaged or has local edits.");
+        if (requireInstalled && (manifest is null || entry is null))
+            throw new IOException("Jira is not registered for the selected harnesses. Run devkit init with --mcp jira.");
+        if (entry is null)
+            source = OpenCodeJson.Set(source, serverPath, value, original?.Newline ?? "\n");
+
+        manifest ??= new Manifest(1, new());
+        manifest.Assets[target] = fingerprint;
+        var configChange = new Change(config, source, original);
+        if (stagedConfigIndex < 0)
+            plan.Add(configChange);
+        else
+            plan[stagedConfigIndex] = configChange;
+        var manifestChange = ManifestChange(manifestFile, manifest, manifestText);
+        if (stagedManifestIndex < 0)
+            plan.Add(manifestChange);
+        else
+            plan[stagedManifestIndex] = manifestChange;
+    }
+
+    private static void PlanJiraRemoval(string root, List<Change> plan, bool global)
+    {
+        var manifestFile = FileTarget(root, JiraManifestPath);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        if (manifest is null)
+            return;
+        foreach (var target in manifest.Assets.Keys.ToArray())
+        {
+            var config = FileTarget(root, target);
+            var stagedIndex = plan.FindIndex(change => change.File == config);
+            var original = File.Exists(config) ? FileText.Read(config) : null;
+            var source = stagedIndex >= 0 ? plan[stagedIndex].Content! : original?.Text ?? "{}\n";
+            var serverPath = target == ".mcp.json" ? new[] { "mcpServers", JiraName } : JiraServerPath;
+            var entry = OpenCodeJson.Find(source, serverPath);
+            if (entry is null || EntryFingerprint(entry) != manifest.Assets[target])
+                throw new IOException($"The managed Jira entry in {target} is missing, unmanaged, or has local edits.");
+            var change = new Change(config, OpenCodeJson.Remove(source, serverPath), original);
+            if (stagedIndex < 0)
+                plan.Add(change);
+            else
+                plan[stagedIndex] = change;
+        }
+        plan.Add(new Change(manifestFile, null, manifestText));
+    }
+
     internal static bool IsJiraManaged(string root) =>
         ReadManifest<Manifest>(FileTarget(root, JiraManifestPath)).Manifest is not null;
 
@@ -79,7 +160,8 @@ internal static partial class McpIntegrations
             return ShowUsage();
         if (options.Length == 0)
         {
-            Console.WriteLine("jira: Read-only self-hosted Jira tools for OpenCode.");
+            Console.WriteLine("jira: Read-only self-hosted Jira tools; project init supports OpenCode, Claude Code, and GitHub Copilot.");
+            Console.WriteLine("Standalone mcp install/global setup configures OpenCode; use devkit init for the selected project harnesses.");
             Console.WriteLine("Install for the OpenCode user: devkit mcp install jira --global [--dry-run]");
             Console.WriteLine("Install for this checkout if its OpenCode config is untracked: devkit mcp install jira [--dry-run]");
             Console.WriteLine("Configure in your browser: devkit mcp configure jira [--name <name>] [--url <https-url>]");

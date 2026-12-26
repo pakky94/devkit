@@ -23,6 +23,7 @@ internal static partial class McpIntegrations
     private const string IgnoreContent = "/roots\n";
     private static readonly string[] ServerPath = ["mcp", "servers", Name];
     private static readonly string[] ProjectConfigPaths = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
+    private static readonly string[] AllProjectConfigPaths = [.. ProjectConfigPaths, ".mcp.json"];
 
     internal static int Run(string action, string[] options)
     {
@@ -51,10 +52,23 @@ internal static partial class McpIntegrations
         Console.WriteLine($"{(global ? "Global OpenCode configuration" : "Project")}: {root}");
         var workingDirectory = Environment.CurrentDirectory;
         var commonDirectory = install && !global ? GitCommonDirectory(root) : null;
-        var plan = commonDirectory is null
-            ? Plan(root, global, install ? ResolveFolders(folders, workingDirectory) : null)
-            : PlanProjectInstall(root, folders.Select(folder => FromWorkingDirectory(folder, workingDirectory, root)).ToArray(),
-                commonDirectory, hasGit: true);
+        List<Change> plan;
+        if (commonDirectory is not null)
+            plan = PlanProjectInstall(root, folders.Select(folder => FromWorkingDirectory(folder, workingDirectory, root)).ToArray(),
+                commonDirectory, hasGit: true, harnesses: [HarnessSupport.OpenCode]);
+        else if (!install && !global)
+        {
+            var harnesses = ProjectSetup.SavedHarnesses(root);
+            plan = harnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal)
+                ? Plan(root, global: false, folders: null)
+                : [];
+            if (harnesses.Any(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot))
+                PlanOtherHarnessRegistration(root, plan,
+                    harnesses.Where(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot).ToArray(),
+                    requireInstalled: true);
+        }
+        else
+            plan = Plan(root, global, install ? ResolveFolders(folders, workingDirectory) : null);
         if (commonDirectory is null && plan.Count == 0)
             Console.WriteLine($"OfficeIMO is already configured for {Package}.");
         ShowPlan(root, plan);
@@ -63,14 +77,40 @@ internal static partial class McpIntegrations
         return 0;
     }
 
+    internal static async Task<int> ServeOfficeImoAsync()
+    {
+        var root = RequireGitRoot();
+        var rootsFile = FileTarget(root, RootsPath);
+        if (!File.Exists(rootsFile))
+            throw new IOException($"OfficeIMO folder settings are missing at {rootsFile}. Run devkit init again.");
+        var roots = File.ReadAllText(rootsFile).TrimEnd('\r', '\n');
+        if (string.IsNullOrWhiteSpace(roots))
+            throw new IOException("OfficeIMO has no configured folders. Run devkit init again.");
+
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root, UseShellExecute = false };
+        foreach (var argument in new[] { "dnx", Package, "--yes", "mcp", "serve", "--stdio" })
+            start.ArgumentList.Add(argument);
+        start.Environment["OFFICEIMO_MCP_ALLOWED_ROOTS"] = roots;
+        using var process = Process.Start(start) ?? throw new IOException("Could not start the OfficeIMO MCP server.");
+        await process.WaitForExitAsync();
+        return process.ExitCode;
+    }
+
     internal static bool IsProjectInstalled(string root)
     {
         try
         {
             var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
-            var target = ProjectConfigPaths.FirstOrDefault(path => manifest?.Assets.ContainsKey(path) == true);
-            return target is not null && ReadIfPresent(FileTarget(root, target)) is { } config &&
-                OpenCodeJson.Find(config.Text, ServerPath) is not null;
+            if (manifest is null)
+                return false;
+            foreach (var target in manifest.Assets.Keys)
+            {
+                var config = ReadIfPresent(FileTarget(root, target));
+                var path = target == ".mcp.json" ? new[] { "mcpServers", Name } : ServerPath;
+                if (config is not null && OpenCodeJson.Find(config.Text, path) is not null)
+                    return true;
+            }
+            return false;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -82,7 +122,7 @@ internal static partial class McpIntegrations
     internal static bool IsProjectManaged(string root)
     {
         var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
-        return manifest is not null && ProjectConfigPaths.Any(manifest.Assets.ContainsKey);
+        return manifest is not null && AllProjectConfigPaths.Any(manifest.Assets.ContainsKey);
     }
 
     internal static int Describe(string[] options)
@@ -90,7 +130,7 @@ internal static partial class McpIntegrations
         if (options is not ([Name] or [Name, "--json"]))
             return ShowUsage();
 
-        const string description = "OfficeIMO document tools for OpenCode.";
+        const string description = "OfficeIMO document tools; project init supports OpenCode, Claude Code, and GitHub Copilot.";
         const string folderDescription = "Folders OfficeIMO can access. Supply at least one folder. Repeat the flag to replace the full list. "
             + "Relative paths resolve from the working directory for mcp install; use the checkout root when reusing saved project choices.";
         string[] installArguments = ["mcp", "install", Name];
@@ -115,6 +155,7 @@ internal static partial class McpIntegrations
         else
         {
             Console.WriteLine($"{Name}: {description}");
+            Console.WriteLine("Standalone mcp install/global setup configures OpenCode; use devkit init for the selected project harnesses.");
             Console.WriteLine($"Install or configure: devkit {string.Join(' ', installArguments)} {RootOption} <folder> [...] [--global] [--dry-run]");
             Console.WriteLine($"Read project settings: devkit {string.Join(' ', settingsArguments)} [--json]");
             Console.WriteLine($"  {RootOption} <folder> (required, repeatable): {folderDescription}");
@@ -150,11 +191,27 @@ internal static partial class McpIntegrations
     internal static string[] LegacyProjectFolders(string root) =>
         ReadIfPresent(FileTarget(root, RootsPath))?.Text.TrimEnd('\r', '\n').Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
-    internal static List<Change> PlanProjectInstall(string root, IReadOnlyList<string> folders, string commonDirectory, bool hasGit)
+    internal static List<Change> PlanProjectInstall(string root, IReadOnlyList<string> folders, string commonDirectory, bool hasGit,
+        IReadOnlyList<string> harnesses)
     {
-        var plan = Plan(root, global: false, ResolveFolders(folders, root), hasGit);
+        if (harnesses.Count == 0 || harnesses.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
+            throw new ArgumentException("Select one or more supported harnesses before installing OfficeIMO.");
+        var resolved = ResolveFolders(folders, root);
+        var hasOpenCode = harnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal);
+        var plan = hasOpenCode ? Plan(root, global: false, resolved, hasGit) : [];
+        if (!hasOpenCode)
+        {
+            PlanRuntimeFolders(plan, root, resolved, global: false, hasGit, createIgnore: true);
+            PlanSave(plan, commonDirectory, Name, folders);
+        }
+
+        var otherHarnesses = harnesses.Where(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot).ToArray();
+        if (otherHarnesses.Length > 0)
+            PlanOtherHarnessRegistration(root, plan, otherHarnesses, requireInstalled: false);
+
         var registrationUnchanged = plan.Count == 0;
-        PlanSave(plan, commonDirectory, Name, folders);
+        if (hasOpenCode)
+            PlanSave(plan, commonDirectory, Name, folders);
         if (plan.Count == 0)
             Console.WriteLine($"OfficeIMO is already configured for {Package}.");
         else if (registrationUnchanged)
@@ -162,23 +219,98 @@ internal static partial class McpIntegrations
         return plan;
     }
 
+    private static void PlanOtherHarnessRegistration(string root, List<Change> plan, IReadOnlyList<string> harnesses,
+        bool requireInstalled)
+    {
+        const string target = ".mcp.json";
+        string[] serverPath = ["mcpServers", Name];
+        var manifestFile = FileTarget(root, ManifestPath);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var stagedManifestIndex = plan.FindIndex(change => change.File == manifestFile);
+        if (stagedManifestIndex >= 0)
+            manifest = JsonSerializer.Deserialize<Manifest>(plan[stagedManifestIndex].Content!,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                ?? throw new IOException($"Invalid planned OfficeIMO manifest: {manifestFile}");
+        var config = FileTarget(root, target);
+        var original = ReadIfPresent(config);
+        var staged = plan.FindIndex(change => change.File == config);
+        var source = staged >= 0 ? plan[staged].Content! : original?.Text ?? "{}\n";
+        var entry = OpenCodeJson.Find(source, serverPath);
+        var fingerprint = EntryFingerprint(JsonSerializer.Serialize(new
+        {
+            type = "stdio",
+            command = "devkit",
+            args = new[] { "mcp", "serve", Name }
+        }));
+        if (entry is not null && (manifest is null || !manifest.Assets.TryGetValue(target, out var saved) ||
+                                  EntryFingerprint(entry) != saved))
+            throw new IOException($"The OfficeIMO entry in {target} is unmanaged or has local edits.");
+        if (requireInstalled && (manifest is null || entry is null))
+            throw new IOException($"OfficeIMO is not registered for the selected harnesses. Run devkit init with --mcp officeimo.");
+        if (entry is null)
+        {
+            var value = JsonSerializer.Serialize(new
+            {
+                type = "stdio",
+                command = "devkit",
+                args = new[] { "mcp", "serve", Name }
+            });
+            source = OpenCodeJson.Set(source, serverPath, value, original?.Newline ?? "\n");
+        }
+
+        manifest ??= new Manifest(1, []);
+        manifest.Assets[target] = fingerprint;
+        var configChange = new Change(config, source, original);
+        if (staged < 0)
+            plan.Add(configChange);
+        else
+            plan[staged] = configChange;
+        var manifestChange = ManifestChange(manifestFile, manifest, manifestText);
+        if (stagedManifestIndex < 0)
+            plan.Add(manifestChange);
+        else
+            plan[stagedManifestIndex] = manifestChange;
+        var supportedHarnesses = string.Join(" and ", harnesses.Select(HarnessSupport.DisplayName));
+        Console.WriteLine($"Configure OfficeIMO for {supportedHarnesses} in {target}");
+    }
+
     internal static void PlanProjectRemoval(string root, List<Change> plan)
     {
         var manifestFile = FileTarget(root, ManifestPath);
         var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
-        var (config, configText, source, entry) = ReadRegistration(root, global: false, manifest);
         if (manifest is null)
+        {
+            ReadRegistration(root, global: false, manifest: null);
+            var alternativeConfig = FileTarget(root, ".mcp.json");
+            if (ReadIfPresent(alternativeConfig) is { } alternative &&
+                OpenCodeJson.Find(alternative.Text, ["mcpServers", Name]) is not null)
+                throw new IOException("An unmanaged OfficeIMO entry already exists in .mcp.json.");
             return;
-        if (entry is null)
-            throw new IOException("The managed OfficeIMO entry disappeared while planning removal. Rerun devkit init.");
-
-        var target = RelativePath(root, config);
-        plan.Add(new Change(config, OpenCodeJson.Remove(source, ServerPath), configText));
-        manifest.Assets.Remove(target);
+        }
+        foreach (var target in manifest.Assets.Keys.ToArray())
+        {
+            var config = FileTarget(root, target);
+            var stagedIndex = plan.FindIndex(change => change.File == config);
+            var configText = ReadIfPresent(config);
+            var source = stagedIndex >= 0 ? plan[stagedIndex].Content! : configText?.Text ?? "{}\n";
+            var serverPath = target == ".mcp.json" ? new[] { "mcpServers", Name } : ServerPath;
+            var entry = OpenCodeJson.Find(source, serverPath);
+            if (entry is null)
+                throw new IOException($"The managed OfficeIMO entry disappeared from {target}. Rerun devkit init.");
+            var fingerprint = EntryFingerprint(entry);
+            if (fingerprint != manifest.Assets[target])
+                throw new IOException($"The OfficeIMO entry in {target} is unmanaged or has local edits.");
+            var change = new Change(config, OpenCodeJson.Remove(source, serverPath), configText);
+            if (stagedIndex < 0)
+                plan.Add(change);
+            else
+                plan[stagedIndex] = change;
+            manifest.Assets.Remove(target);
+        }
         plan.Add(manifest.Assets.Count == 0
             ? new Change(manifestFile, null, manifestText)
             : ManifestChange(manifestFile, manifest, manifestText));
-        Console.WriteLine($"Remove the project OfficeIMO registration from {target}. Local folder choices are retained.");
+        Console.WriteLine("Remove project OfficeIMO registrations. Local folder choices are retained.");
     }
 
     internal static void PlanRestore(string root, string commonDirectory, List<Change> plan)
@@ -188,7 +320,19 @@ internal static partial class McpIntegrations
         if (manifest is null)
             return;
 
-        var (config, configText, _, entry) = ReadRegistration(root, global: false, manifest);
+        string config;
+        FileText? configText;
+        string? entry;
+        if (manifest.Assets.Keys.Any(ProjectConfigPaths.Contains))
+        {
+            (config, configText, _, entry) = ReadRegistration(root, global: false, manifest);
+        }
+        else
+        {
+            config = FileTarget(root, ".mcp.json");
+            configText = ReadIfPresent(config);
+            entry = configText is null ? null : OpenCodeJson.Find(configText.Text, ["mcpServers", Name]);
+        }
         if (entry is null)
             throw new IOException("The managed OfficeIMO entry is missing. Rerun devkit mcp install officeimo to restore it.");
         var (folders, original) = Read(commonDirectory, Name);
@@ -263,10 +407,12 @@ internal static partial class McpIntegrations
             ? ["opencode.jsonc", "opencode.json"]
             : ProjectConfigPaths;
         var configFiles = candidates.Select(path => FileTarget(root, path)).ToArray();
-        var config = manifest is null
-            ? configFiles.FirstOrDefault(File.Exists) ?? configFiles[0]
-            : configFiles.SingleOrDefault(path => manifest.Assets.ContainsKey(RelativePath(root, path)))
-                ?? throw new IOException($"Invalid {name} target in {manifestPath}.");
+        var managedConfigs = manifest is null
+            ? []
+            : configFiles.Where(path => manifest.Assets.ContainsKey(RelativePath(root, path))).ToArray();
+        if (managedConfigs.Length > 1)
+            throw new IOException($"Invalid {name} targets in {manifestPath}.");
+        var config = managedConfigs.SingleOrDefault() ?? configFiles.FirstOrDefault(File.Exists) ?? configFiles[0];
         var configText = ReadIfPresent(config);
         var source = configText?.Text ?? "{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n";
         var entry = OpenCodeJson.Find(source, serverPath);
@@ -281,7 +427,8 @@ internal static partial class McpIntegrations
         }
 
         var target = RelativePath(root, config);
-        if (entry is not null && (manifest is null || EntryFingerprint(entry) != manifest.Assets[target]))
+        if (entry is not null && (manifest is null || !manifest.Assets.TryGetValue(target, out var saved) ||
+                                  EntryFingerprint(entry) != saved))
             throw new IOException($"The {(name == Name ? "OfficeIMO" : name)} entry in {config} is unmanaged or has local edits.");
         return (config, configText, source, entry);
     }
@@ -333,7 +480,7 @@ internal static partial class McpIntegrations
 
     private static FileText? ReadIfPresent(string file) => File.Exists(file) ? FileText.Read(file) : null;
 
-    private static string EntryFingerprint(string entry)
+    internal static string EntryFingerprint(string entry)
     {
         using var document = JsonDocument.Parse(entry, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         return Fingerprint(JsonSerializer.Serialize(document.RootElement));

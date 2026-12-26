@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Devkit.Cli.Tests;
 
 public sealed class CliTests
@@ -6,7 +8,7 @@ public sealed class CliTests
     public async Task DoctorReportsCleanProjectAndTrackedFileChanges()
     {
         using var workspace = new CliWorkspace();
-        var install = await workspace.Run(workspace.Root, "init", "--kb");
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb");
         install.AssertExitCode(0);
 
         var clean = await workspace.Run(workspace.Root, "doctor");
@@ -24,12 +26,12 @@ public sealed class CliTests
     public async Task InitPreviewsThenCreatesASearchableKb()
     {
         using var workspace = new CliWorkspace();
-        var preview = await workspace.Run(workspace.Root, "init", "--kb", "--kb-dir", "project knowledge", "--dry-run");
+        var preview = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--kb-dir", "project knowledge", "--dry-run");
         preview.AssertExitCode(0);
         Assert.Contains("Create project knowledge/README.md", preview.Output);
         Assert.Empty(Directory.EnumerateFileSystemEntries(workspace.Root));
 
-        var install = await workspace.Run(workspace.Root, "init", "--kb", "--kb-dir", "project knowledge");
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--kb-dir", "project knowledge");
         install.AssertExitCode(0);
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".devkit", "project.json")));
         var kb = Path.Combine(workspace.Root, "project knowledge");
@@ -53,7 +55,7 @@ public sealed class CliTests
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
         File.WriteAllText(existing, "My own audit skill\n");
 
-        var install = await workspace.Run(workspace.Root, "init", "--bundle", "ponytail");
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--bundle", "ponytail");
 
         install.AssertExitCode(1);
         Assert.Contains("Unmanaged file already exists: .agents/skills/ponytail-audit/SKILL.md", install.Error);
@@ -66,7 +68,7 @@ public sealed class CliTests
     public async Task UpdateReportsAndPreservesAnEditedBundleMember()
     {
         using var workspace = new CliWorkspace();
-        var install = await workspace.Run(workspace.Root, "init", "--bundle", "ponytail");
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--bundle", "ponytail");
         install.AssertExitCode(0);
         var skill = Path.Combine(workspace.Root, ".agents", "skills", "ponytail", "SKILL.md");
         Assert.True(File.Exists(skill));
@@ -86,7 +88,7 @@ public sealed class CliTests
     public async Task GlobalAgentInstallKeepsAnExistingProjectCopy()
     {
         using var workspace = new CliWorkspace();
-        var installProject = await workspace.Run(workspace.Root, "init", "--opencode");
+        var installProject = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--agent", "kb-manager");
         installProject.AssertExitCode(0);
         var projectAgent = Path.Combine(workspace.Root, ".opencode", "agents", "kb-manager.md");
         var originalAgent = File.ReadAllText(projectAgent);
@@ -98,10 +100,59 @@ public sealed class CliTests
         var globalAgent = Path.Combine(workspace.OpenCodeConfig, "agents", "kb-manager.md");
         Assert.Equal(originalAgent, File.ReadAllText(globalAgent));
 
-        var reinitialize = await workspace.Run(workspace.Root, "init", "--opencode");
+        var reinitialize = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--agent", "kb-manager");
 
         reinitialize.AssertExitCode(0);
         Assert.Equal(originalAgent, File.ReadAllText(projectAgent));
         Assert.Equal(originalManifest, File.ReadAllText(projectManifest));
+    }
+
+    [Fact]
+    public async Task FeaturesInstallInEverySelectedHarness()
+    {
+        using var workspace = new CliWorkspace();
+
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "claude", "--harness", "copilot",
+            "--kb", "--agent", "kb-manager", "--bundle", "ponytail");
+
+        install.AssertExitCode(0);
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "CLAUDE.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "AGENTS.md")));
+        Assert.Contains(".claude/skills/kb-guide/SKILL.md", File.ReadAllText(Path.Combine(workspace.Root, "CLAUDE.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "kb-guide", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-guide", "SKILL.md")));
+        var claudeAgent = File.ReadAllText(Path.Combine(workspace.Root, ".claude", "agents", "kb-manager.md"));
+        Assert.Contains("name: kb-manager", claudeAgent);
+        Assert.DoesNotContain("mode: primary", claudeAgent);
+        var copilotAgent = File.ReadAllText(Path.Combine(workspace.Root, ".github", "agents", "kb-manager.agent.md"));
+        Assert.Contains("name: kb-manager", copilotAgent);
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "ponytail-review", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "ponytail-review", "SKILL.md")));
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".devkit", "project.json")));
+        Assert.Equal(["claude", "copilot"], manifest.RootElement.GetProperty("harnesses").Deserialize<string[]>()!);
+    }
+
+    [Fact]
+    public async Task HarnessChangesRequireExplicitCoverageAndRetainDeselectedSetup()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--agent", "kb-manager")).AssertExitCode(0);
+        var originalSkill = Path.Combine(workspace.Root, ".agents", "skills", "kb-guide", "SKILL.md");
+
+        var unsafeChange = await workspace.Run(workspace.Root, "init", "--harness", "copilot");
+
+        unsafeChange.AssertExitCode(2);
+        Assert.Contains("Current harness 'opencode' is not accounted for", unsafeChange.Error);
+        Assert.True(File.Exists(originalSkill));
+
+        var change = await workspace.Run(workspace.Root, "init", "--harness", "copilot", "--remove-harness", "opencode");
+
+        change.AssertExitCode(0);
+        Assert.Contains("Potentially unused setup retained for OpenCode", change.Output);
+        Assert.True(File.Exists(originalSkill));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-guide", "SKILL.md")));
+        var doctor = await workspace.Run(workspace.Root, "doctor");
+        doctor.AssertExitCode(0);
+        Assert.Contains("WARN: .agents/skills/kb-guide/SKILL.md: retained setup may be unused", doctor.Output);
     }
 }

@@ -15,7 +15,7 @@ public sealed class JiraSetupTests
             return;
 
         using var workspace = new CliWorkspace();
-        (await workspace.Run(workspace.Root, "init", "--kb")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb")).AssertExitCode(0);
         File.WriteAllText(Path.Combine(workspace.Root, ".devkit", "jira-connections.json"), """["client-a",]""");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
