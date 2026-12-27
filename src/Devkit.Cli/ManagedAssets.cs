@@ -30,9 +30,24 @@ internal static class ManagedAssets
     internal static Change ManifestChange<T>(string file, T manifest, FileText? original) where T : IManifest =>
         new(file, JsonSerializer.Serialize(manifest, JsonOptions) + "\n", original);
 
-    internal static string AssetContent(string source, bool managedBlock)
+    internal static string AssetContent(string source, bool managedBlock, string? target = null)
     {
         var template = ReadAsset(source);
+        if (target is not null)
+        {
+            if (target.StartsWith(".claude/skills/", StringComparison.Ordinal))
+                template = HarnessSupport.AdaptSkillInstructions(template, HarnessSupport.Claude);
+            else if (target.StartsWith(".github/skills/", StringComparison.Ordinal))
+                template = HarnessSupport.AdaptSkillInstructions(template, HarnessSupport.Copilot);
+            else if (target == "CLAUDE.md")
+                template = HarnessSupport.AdaptSkillInstructions(template, HarnessSupport.Claude);
+            else if (target.StartsWith(".claude/agents/", StringComparison.Ordinal))
+                template = HarnessSupport.AdaptAgent(template, HarnessSupport.Claude,
+                    Path.GetFileName(target).Replace(".md", "", StringComparison.Ordinal));
+            else if (target.StartsWith(".github/agents/", StringComparison.Ordinal))
+                template = HarnessSupport.AdaptAgent(template, HarnessSupport.Copilot,
+                    Path.GetFileName(target).Replace(".agent.md", "", StringComparison.Ordinal));
+        }
         return managedBlock ? InstructionsBlock(template) : template;
     }
 
@@ -78,7 +93,7 @@ internal static class ManagedAssets
                 var (source, managedBlock) = findAsset(target);
                 var file = FileTarget(root, target);
                 var (current, start, length) = ReadInstalled(file, installedFingerprint, managedBlock);
-                var template = AssetContent(source, managedBlock);
+                var template = AssetContent(source, managedBlock, target);
                 var fingerprint = Fingerprint(template);
                 if (fingerprint == installedFingerprint)
                     continue;
@@ -115,11 +130,11 @@ internal static class ManagedAssets
         var companionFile = FileTarget(root, rename.CompanionTarget);
         var (companionSource, managedBlock) = findAsset(rename.CompanionTarget);
         var (companion, start, length) = ReadInstalled(companionFile, companionFingerprint, managedBlock);
-        var companionTemplate = AssetContent(companionSource, managedBlock);
+        var companionTemplate = AssetContent(companionSource, managedBlock, rename.CompanionTarget);
         var replacement = companionTemplate.Replace("\n", companion.Newline);
         var instructions = string.Concat(companion.Text.AsSpan(0, start), replacement, companion.Text.AsSpan(start + length));
         var (source, newManagedBlock) = findAsset(rename.NewTarget);
-        var template = AssetContent(source, newManagedBlock);
+        var template = AssetContent(source, newManagedBlock, rename.NewTarget);
 
         plan.Add(new Change(newFile, template));
         plan.Add(new Change(companionFile, instructions, companion));

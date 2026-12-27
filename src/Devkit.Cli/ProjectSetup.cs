@@ -6,10 +6,12 @@ using static ProjectFiles;
 internal static partial class ProjectSetup
 {
     internal static string Usage =>
-        "Usage:\n  devkit init [path] [--kb [--kb-dir <relative-directory>]] [--opencode] [--bundle <name>]... "
+        "Usage:\n  devkit init [path] [--harness <opencode|claude|copilot>]... [--remove-harness <id>]... "
+        + "[--kb [--kb-dir <relative-directory>]] [--agent <name>]... [--bundle <name>]... "
         + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--mcp jira] [--dry-run]"
         + $"\n    Bundles: {string.Join(", ", Bundles.Keys)}";
     private const string ManifestPath = ".devkit/project.json";
+    private const string KbManagerAgentName = "kb-manager";
     private const string KbSkillTarget = ".agents/skills/kb-guide/SKILL.md";
     private const string OpenCodeAgentTarget = ".opencode/agents/" + GlobalAgents.KbManager + ".md";
     private static readonly string[] LegacyKbSkillTargets =
@@ -18,29 +20,25 @@ internal static partial class ProjectSetup
         ".agents/skills/project-knowledge/SKILL.md"
     ];
     private static readonly string[] KbPageTemplates = ["architecture.md", "requirements.md", "decision.md"];
-    private static readonly Asset[] KbAssets =
-    [
-        new("AGENTS.md", "templates/AGENTS.md", ManagedBlock: true),
-        new(KbSkillTarget, "skills/kb-guide/SKILL.md"),
-        new(".agents/skills/kb-grill/SKILL.md", "skills/kb-grill/SKILL.md")
-    ];
-    private static readonly Asset OpenCodeAgent = new(OpenCodeAgentTarget, GlobalAgents.KbManagerSource);
+    private static readonly Asset[] KbAssets = KbAssetsFor(HarnessSupport.All);
+    private static readonly Asset[] AgentAssets = HarnessSupport.All
+        .Select(harness => new Asset(HarnessSupport.AgentTarget(harness, GlobalAgents.KbManager), GlobalAgents.KbManagerSource))
+        .ToArray();
     private static readonly Dictionary<string, Asset[]> Bundles = new(StringComparer.Ordinal)
     {
-        ["ponytail"] =
-        [
-            new(".agents/skills/ponytail/SKILL.md", "skills/ponytail/SKILL.md"),
-            new(".agents/skills/ponytail/LICENSE", "skills/ponytail/LICENSE"),
-            new(".agents/skills/ponytail-review/SKILL.md", "skills/ponytail-review/SKILL.md"),
-            new(".agents/skills/ponytail-audit/SKILL.md", "skills/ponytail-audit/SKILL.md")
-        ]
+        ["ponytail"] = BundleAssetsFor("ponytail",
+            ("ponytail", "skills/ponytail/SKILL.md"),
+            ("ponytail-review", "skills/ponytail-review/SKILL.md"),
+            ("ponytail-audit", "skills/ponytail-audit/SKILL.md"))
     };
 
     internal static int Init(string[] options)
     {
         var dryRun = false;
         var includeKb = false;
-        var includeOpenCode = false;
+        var includeKbManager = false;
+        var selectedHarnesses = new HashSet<string>(StringComparer.Ordinal);
+        var removedHarnesses = new HashSet<string>(StringComparer.Ordinal);
         var includeOfficeImo = false;
         var removeOfficeImo = false;
         var includeJira = false;
@@ -56,7 +54,22 @@ internal static partial class ProjectSetup
             {
                 case "--dry-run" when !dryRun: dryRun = true; break;
                 case "--kb" when !includeKb: includeKb = true; break;
-                case "--opencode" when !includeOpenCode: includeOpenCode = true; break;
+                case "--agent" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
+                    var agent = options[++i];
+                    if (agent != KbManagerAgentName || includeKbManager)
+                        return InitUsage($"Unknown or repeated agent: {agent}");
+                    includeKbManager = true;
+                    break;
+                case "--harness" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
+                    var harness = options[++i];
+                    if (!HarnessSupport.All.Contains(harness, StringComparer.Ordinal) || !selectedHarnesses.Add(harness))
+                        return InitUsage($"Unknown or repeated harness: {harness}");
+                    break;
+                case "--remove-harness" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
+                    var removedHarness = options[++i];
+                    if (!HarnessSupport.All.Contains(removedHarness, StringComparer.Ordinal) || !removedHarnesses.Add(removedHarness))
+                        return InitUsage($"Unknown or repeated harness: {removedHarness}");
+                    break;
                 case "--mcp" when !includeOfficeImo && i + 1 < options.Length && options[i + 1] == McpIntegrations.Name:
                     includeOfficeImo = true;
                     i++;
@@ -93,10 +106,13 @@ internal static partial class ProjectSetup
             return InitUsage("--mcp officeimo requires at least one --root (use --root . for the project folder).");
         if (!includeOfficeImo && officeImoFolders.Count > 0)
             return InitUsage("--root requires --mcp officeimo.");
+        if (selectedHarnesses.Overlaps(removedHarnesses))
+            return InitUsage("A harness cannot be selected and removed in the same init command.");
 
-        var interactive = !includeKb && !includeOpenCode && !includeOfficeImo && !includeJira && selectedBundles.Count == 0;
+        var harnessFlagsSpecified = selectedHarnesses.Count > 0 || removedHarnesses.Count > 0;
+        var interactive = !includeKb && !includeKbManager && !includeOfficeImo && !includeJira && selectedBundles.Count == 0 && !harnessFlagsSpecified;
         if (interactive && (Console.IsInputRedirected || Console.IsOutputRedirected))
-            return InitUsage("Without an interactive terminal, select features with --kb, --opencode, --bundle, or --mcp.");
+            return InitUsage("Without an interactive terminal, select a harness with --harness and features with --kb, --agent, --bundle, or --mcp.");
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path ?? "."));
         var gitRoot = FindGitRoot(root);
@@ -105,18 +121,33 @@ internal static partial class ProjectSetup
 
         var manifestFile = FileTarget(root, ManifestPath);
         var (existing, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var savedHarnesses = existing?.Harnesses ?? [];
+        string[] projectHarnesses;
         if (interactive)
         {
+            var harnessChoices = HarnessSupport.All.Select(HarnessLabel).ToArray();
+            var chosenHarnesses = savedHarnesses.Select(HarnessLabel).ToHashSet(StringComparer.Ordinal);
+            while (true)
+            {
+                var (key, _) = InitMenu.Prompt("[bold]Coding harnesses[/]",
+                    "Space: toggle · Enter: continue (select at least one)", harnessChoices, 0, ConsoleKey.RightArrow, chosenHarnesses);
+                if (key == ConsoleKey.Enter && chosenHarnesses.Count > 0)
+                    break;
+                if (key == ConsoleKey.Enter)
+                    Console.WriteLine("Select at least one coding harness.");
+            }
+            projectHarnesses = HarnessSupport.All.Where(harness => chosenHarnesses.Contains(HarnessLabel(harness))).ToArray();
+
             const string kbChoice = "Markdown knowledge base (with KB skills)";
-            const string agentChoice = "OpenCode KB manager agent";
+            const string agentChoice = "KB manager agent";
             var officeImoInstalled = McpIntegrations.IsProjectInstalled(root);
             var jiraInstalled = McpIntegrations.IsJiraManaged(root);
             var mcpChoice = officeImoInstalled
-                ? "OfficeIMO MCP server for OpenCode (installed)"
-                : "OfficeIMO MCP server for OpenCode";
+                ? "OfficeIMO MCP server (installed)"
+                : "OfficeIMO MCP server";
             var jiraChoice = jiraInstalled
-                ? "Jira MCP server for OpenCode (installed)"
-                : "Jira MCP server for OpenCode";
+                ? "Jira MCP server (installed)"
+                : "Jira MCP server";
             var title = officeImoInstalled || jiraInstalled
                 ? "[bold]Devkit setup[/] · Uncheck an installed MCP server to remove it from this project"
                 : "[bold]Devkit setup[/] · Select features to add";
@@ -124,7 +155,7 @@ internal static partial class ProjectSetup
             var chosen = new HashSet<string>(StringComparer.Ordinal);
             if (existing is null || existing.KnowledgeBase)
                 chosen.Add(kbChoice);
-            if (existing is null || existing.OpenCodeAgent)
+            if (existing is null || existing.KbManagerAgent)
                 chosen.Add(agentChoice);
             if (officeImoInstalled)
                 chosen.Add(mcpChoice);
@@ -174,7 +205,7 @@ internal static partial class ProjectSetup
             }
 
             includeKb = chosen.Contains(kbChoice);
-            includeOpenCode = chosen.Contains(agentChoice);
+            includeKbManager = chosen.Contains(agentChoice);
             includeJira = chosen.Contains(jiraChoice) && !jiraInstalled;
             removeJira = jiraInstalled && !chosen.Contains(jiraChoice);
             foreach (var name in Bundles.Keys)
@@ -191,29 +222,84 @@ internal static partial class ProjectSetup
                 return savedFolders;
             }
         }
+        else if (harnessFlagsSpecified)
+        {
+            foreach (var harness in savedHarnesses)
+                if (!selectedHarnesses.Contains(harness) && !removedHarnesses.Contains(harness))
+                    return InitUsage($"Current harness '{harness}' is not accounted for. Pass --harness {harness} to keep it or --remove-harness {harness} to remove it.");
+            foreach (var harness in removedHarnesses)
+                if (!savedHarnesses.Contains(harness, StringComparer.Ordinal))
+                    return InitUsage($"Cannot remove harness '{harness}': it is not currently selected.");
+            projectHarnesses = savedHarnesses
+                .Concat(selectedHarnesses)
+                .Where(harness => !removedHarnesses.Contains(harness))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (projectHarnesses.Length == 0)
+                return InitUsage("A project must keep at least one harness selected.");
+        }
+        else
+        {
+            if (savedHarnesses.Length == 0)
+                return InitUsage("Select at least one harness with --harness <opencode|claude|copilot>.");
+            projectHarnesses = savedHarnesses;
+        }
+        var addingHarnesses = projectHarnesses.Except(savedHarnesses, StringComparer.Ordinal).ToArray();
+        if (addingHarnesses.Length > 0)
+        {
+            if (!removeOfficeImo && !includeOfficeImo && McpIntegrations.IsProjectManaged(root))
+            {
+                var gitDirectory = gitRoot is null ? Path.Combine(root, ".git") : GitCommonDirectory(root);
+                officeImoFolders = [.. (McpLocalSettings.Read(gitDirectory, McpIntegrations.Name).Paths
+                    ?? McpIntegrations.LegacyProjectFolders(root))];
+                if (officeImoFolders.Count == 0)
+                    throw new IOException("Cannot add a harness to the existing OfficeIMO setup because its folder choices are missing. Re-run init with --mcp officeimo and explicit --root options.");
+                includeOfficeImo = true;
+            }
+            if (!removeJira && McpIntegrations.IsJiraManaged(root))
+                includeJira = true;
+        }
+        if (interactive)
+            removedHarnesses.UnionWith(savedHarnesses.Except(projectHarnesses, StringComparer.Ordinal));
+        foreach (var harness in removedHarnesses)
+        {
+            var retained = existing?.Assets.Keys
+                .Where(target => HarnessSupport.TargetHarness(target) == harness ||
+                    (target == ".mcp.json" && (harness is HarnessSupport.Claude or HarnessSupport.Copilot) &&
+                     !projectHarnesses.Any(selected => selected is HarnessSupport.Claude or HarnessSupport.Copilot)))
+                .Order(StringComparer.Ordinal)
+                .ToArray() ?? [];
+            if (retained.Length == 0)
+                continue;
+            Console.WriteLine($"Potentially unused setup retained for {HarnessLabel(harness)}:");
+            foreach (var target in retained)
+                Console.WriteLine($"  {target}");
+        }
 
         var commonDirectory = includeOfficeImo
             ? gitRoot is null ? Path.Combine(root, ".git") : GitCommonDirectory(root)
             : null;
 
-        if (includeOpenCode && GlobalAgents.IsInstalled(GlobalAgents.KbManager))
+        var skipProjectOpenCodeAgent = projectHarnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal) &&
+            (includeKbManager || existing?.KbManagerAgent == true) && GlobalAgents.IsInstalled(GlobalAgents.KbManager);
+        if (skipProjectOpenCodeAgent)
         {
             var localFile = FileTarget(root, OpenCodeAgentTarget);
             Console.WriteLine(File.Exists(localFile) || existing?.Assets.ContainsKey(OpenCodeAgentTarget) == true
                 ? $"Keep {OpenCodeAgentTarget}: {GlobalAgents.KbManager} is also installed globally."
                 : $"Skip {OpenCodeAgentTarget}: {GlobalAgents.KbManager} is already installed globally.");
-            includeOpenCode = false;
         }
 
-        var original = existing ?? new Manifest(1, false, false, []);
+        var original = existing ?? new Manifest(1, false, false, [], []);
         var next = original with
         {
             KnowledgeBase = original.KnowledgeBase || includeKb,
-            OpenCodeAgent = original.OpenCodeAgent || includeOpenCode
+            KbManagerAgent = original.KbManagerAgent || includeKbManager,
+            Harnesses = projectHarnesses
         };
         var plan = new List<Change>();
         string? kbSummary = null;
-        if (includeKb)
+        if (includeKb || (interactive && !original.KnowledgeBase))
         {
             var configured = ConfiguredKbPath(root);
             if (interactive && configured is null)
@@ -247,23 +333,29 @@ internal static partial class ProjectSetup
 
         var changed = original != next;
         var selectedAssets = new List<Asset>();
-        if (includeKb)
-            selectedAssets.AddRange(KbAssets);
-        if (includeOpenCode)
-            selectedAssets.Add(OpenCodeAgent);
-        foreach (var name in selectedBundles)
-            selectedAssets.AddRange(Bundles[name]);
+        if (next.KnowledgeBase)
+            selectedAssets.AddRange(KbAssetsFor(projectHarnesses));
+        if (next.KbManagerAgent)
+            selectedAssets.AddRange(AgentAssets.Where(asset =>
+                projectHarnesses.Any(harness => asset.Target == HarnessSupport.AgentTarget(harness, GlobalAgents.KbManager))));
+        foreach (var (name, assets) in Bundles)
+            if (selectedBundles.Contains(name) || assets.Any(asset => original.Assets.ContainsKey(asset.Target)))
+                selectedAssets.AddRange(assets.Where(asset => projectHarnesses.Any(harness =>
+                    asset.Target.StartsWith(HarnessSupport.SkillRoot(harness) + "/", StringComparison.Ordinal))));
+        if (skipProjectOpenCodeAgent)
+            selectedAssets.RemoveAll(asset => asset.Target == OpenCodeAgentTarget);
         foreach (var asset in selectedAssets)
         {
             if (next.Assets.ContainsKey(asset.Target))
                 continue;
-            if (asset.Target == KbSkillTarget && Array.Exists(LegacyKbSkillTargets, next.Assets.ContainsKey))
+            if ((asset.Target == KbSkillTarget || asset.Target.EndsWith("/kb-guide/SKILL.md", StringComparison.Ordinal)) &&
+                Array.Exists(LegacyKbSkillTargets, next.Assets.ContainsKey))
             {
-                Console.WriteLine("Run devkit update to rename the installed KB skill to kb-guide.");
+                Console.WriteLine($"Keep {asset.Target}: run devkit update to rename the installed KB skill to kb-guide.");
                 continue;
             }
             var file = FileTarget(root, asset.Target);
-            var template = AssetContent(asset.Source, asset.ManagedBlock);
+            var template = AssetContent(asset.Source, asset.ManagedBlock, asset.Target);
             if (File.Exists(file))
             {
                 if (!asset.ManagedBlock)
@@ -283,11 +375,12 @@ internal static partial class ProjectSetup
         if (changed)
             plan.Add(ManifestChange(manifestFile, next, manifestText));
         if (commonDirectory is not null)
-            plan.AddRange(McpIntegrations.PlanProjectInstall(root, officeImoFolders, commonDirectory, hasGit: gitRoot is not null));
+            plan.AddRange(McpIntegrations.PlanProjectInstall(root, officeImoFolders, commonDirectory,
+                hasGit: gitRoot is not null, harnesses: projectHarnesses));
         if (removeOfficeImo)
             McpIntegrations.PlanProjectRemoval(root, plan);
         if (includeJira || removeJira)
-            McpIntegrations.PlanJira(root, plan, remove: removeJira);
+            McpIntegrations.PlanJira(root, plan, projectHarnesses, remove: removeJira);
 
         if (kbSummary is not null && (interactive || plan.Count > 0))
             Console.WriteLine(kbSummary);
@@ -305,6 +398,16 @@ internal static partial class ProjectSetup
             return 1;
         Apply(plan, Path.Combine(root, ".devkit"), commonDirectory);
         return 0;
+    }
+
+    internal static string[] SavedHarnesses(string root)
+    {
+        var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
+        if (manifest?.Harnesses is not { Length: > 0 } harnesses)
+            throw new IOException("No saved harness selection found. Run devkit init with one or more --harness options first.");
+        if (harnesses.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
+            throw new IOException("The saved project harness selection is invalid. Rerun devkit init to repair it.");
+        return harnesses;
     }
 
     private static void EditOfficeImoFolders(string root, List<string> folders, bool showLegacy)
@@ -377,7 +480,7 @@ internal static partial class ProjectSetup
             throw new IOException("No devkit manifest found. Run devkit init first.");
         var legacyKbSkillTarget = Array.Find(LegacyKbSkillTargets, manifest.Assets.ContainsKey);
         var rename = legacyKbSkillTarget is null ? null : new AssetRename(legacyKbSkillTarget, KbSkillTarget, "AGENTS.md");
-        var assets = KbAssets.Append(OpenCodeAgent).Concat(Bundles.Values.SelectMany(bundle => bundle));
+        var assets = KbAssets.Concat(AgentAssets).Concat(Bundles.Values.SelectMany(bundle => bundle));
         return Refresh(root, manifestFile, manifest, manifestText, dryRun, target =>
         {
             var asset = assets.FirstOrDefault(entry => entry.Target == target)
@@ -404,6 +507,38 @@ internal static partial class ProjectSetup
         return git.ExitCode == 0;
     }
 
+    private static Asset[] KbAssetsFor(IEnumerable<string> harnesses)
+    {
+        var assets = new List<Asset>();
+        var selected = harnesses.ToArray();
+        if (selected.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal) ||
+            selected.Contains(HarnessSupport.Copilot, StringComparer.Ordinal))
+            assets.Add(new Asset("AGENTS.md", "templates/AGENTS.md", ManagedBlock: true));
+        if (selected.Contains(HarnessSupport.Claude, StringComparer.Ordinal))
+            assets.Add(new Asset("CLAUDE.md", "templates/AGENTS.md", ManagedBlock: true));
+        foreach (var harness in selected)
+        {
+            assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-guide"), "skills/kb-guide/SKILL.md"));
+            assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-grill"), "skills/kb-grill/SKILL.md"));
+        }
+        return assets.ToArray();
+    }
+
+    private static Asset[] BundleAssetsFor(string name, params (string Skill, string Source)[] skills) =>
+        HarnessSupport.All.SelectMany(harness => skills.SelectMany(skill =>
+        {
+            var assets = new List<Asset>
+            {
+                new(HarnessSupport.SkillTarget(harness, skill.Skill), skill.Source)
+            };
+            if (skill.Skill == name)
+                assets.Add(new Asset(HarnessSupport.SkillLicenseTarget(harness, name), $"skills/{name}/LICENSE"));
+            return assets;
+        })).ToArray();
+
+    private static string HarnessLabel(string harness) => HarnessSupport.DisplayName(harness);
+
     private sealed record Asset(string Target, string Source, bool ManagedBlock = false);
-    private sealed record Manifest(int Schema, bool KnowledgeBase, bool OpenCodeAgent, Dictionary<string, string> Assets) : IManifest;
+    private sealed record Manifest(int Schema, bool KnowledgeBase, bool KbManagerAgent, Dictionary<string, string> Assets,
+        string[]? Harnesses = null) : IManifest;
 }

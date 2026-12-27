@@ -33,12 +33,15 @@ public sealed class ProjectManagementTests
         var catalog = await workspace.Run(workspace.Root, "features", "list", "--json");
         catalog.AssertExitCode(0);
         using var available = JsonDocument.Parse(catalog.Output);
-        Assert.Equal(["kb", "opencode", "bundle:ponytail", "mcp:officeimo", "mcp:jira"],
+        Assert.Equal(["kb", "agent:kb-manager", "bundle:ponytail", "mcp:officeimo", "mcp:jira"],
             available.RootElement.EnumerateArray().Select(feature => feature.GetProperty("id").GetString()!).ToArray());
+        var agent = available.RootElement.EnumerateArray().Single(feature => feature.GetProperty("id").GetString() == "agent:kb-manager");
+        Assert.Equal(["--agent", "kb-manager"], agent.GetProperty("initArguments").Deserialize<string[]>()!);
         var bundle = available.RootElement.EnumerateArray().Single(feature => feature.GetProperty("id").GetString() == "bundle:ponytail");
         Assert.Equal(["--bundle", "ponytail"], bundle.GetProperty("initArguments").Deserialize<string[]>()!);
 
-        var init = await workspace.Run(workspace.Root, "init", "--bundle", "ponytail");
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--opencode")).AssertExitCode(2);
+        var init = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--bundle", "ponytail");
         init.AssertExitCode(0);
         var status = await ReadInstalledFeatures(workspace, Path.Combine(workspace.Root, ".agents"));
         Assert.Equal(["bundle:ponytail"], status);
@@ -50,7 +53,8 @@ public sealed class ProjectManagementTests
         using var workspace = new CliWorkspace();
         var instructions = Path.Combine(workspace.Root, "AGENTS.md");
         File.WriteAllText(instructions, "# Project instructions\r\n\r\n");
-        var init = await workspace.Run(workspace.Root, "init", "--kb", "--kb-dir", "knowledge", "--opencode", "--bundle", "ponytail");
+        var init = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--kb-dir", "knowledge",
+            "--agent", "kb-manager", "--bundle", "ponytail");
         init.AssertExitCode(0);
         var installedInstructions = File.ReadAllText(instructions);
         var prefix = installedInstructions[..installedInstructions.IndexOf("<!-- devkit:kb:start -->", StringComparison.Ordinal)];
@@ -75,22 +79,22 @@ public sealed class ProjectManagementTests
         Assert.False(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "kb-guide", "SKILL.md")));
         Assert.False(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "ponytail", "SKILL.md")));
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".opencode", "agents", "kb-manager.md")));
-        Assert.Equal(["opencode"], await ReadInstalledFeatures(workspace, workspace.Root));
+        Assert.Equal(["agent:kb-manager"], await ReadInstalledFeatures(workspace, workspace.Root));
         var kbPath = await workspace.Run(workspace.Root, "kb", "path");
         kbPath.AssertExitCode(0);
         Assert.Equal("knowledge", kbPath.Output.TrimEnd());
 
-        (await workspace.Run(workspace.Root, "remove", "--opencode")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "remove", "--agent", "kb-manager")).AssertExitCode(0);
         Assert.False(File.Exists(Path.Combine(workspace.Root, ".opencode", "agents", "kb-manager.md")));
         Assert.False(File.Exists(manifest));
-        (await workspace.Run(workspace.Root, "remove", "--opencode")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "remove", "--agent", "kb-manager")).AssertExitCode(0);
     }
 
     [Fact]
     public async Task EditedAssetBlocksTheEntireRemoval()
     {
         using var workspace = new CliWorkspace();
-        var init = await workspace.Run(workspace.Root, "init", "--kb", "--bundle", "ponytail");
+        var init = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--bundle", "ponytail");
         init.AssertExitCode(0);
         var edited = Path.Combine(workspace.Root, ".agents", "skills", "ponytail-audit", "SKILL.md");
         var clean = Path.Combine(workspace.Root, ".agents", "skills", "ponytail", "SKILL.md");
@@ -111,7 +115,7 @@ public sealed class ProjectManagementTests
     {
         using var workspace = new CliWorkspace();
         var config = Path.Combine(workspace.Root, ".opencode", "opencode.jsonc");
-        var args = new[] { "init", "--mcp", "officeimo", "--root", ".", "--mcp", "jira" };
+        var args = new[] { "init", "--harness", "opencode", "--mcp", "officeimo", "--root", ".", "--mcp", "jira" };
         (await workspace.Run(workspace.Root, [.. args, "--dry-run"])).AssertExitCode(0);
         Assert.False(File.Exists(config));
 
@@ -137,10 +141,90 @@ public sealed class ProjectManagementTests
     }
 
     [Fact]
+    public async Task JiraAndOfficeImoCanShareAClaudeAndCopilotMcpConfig()
+    {
+        using var workspace = new CliWorkspace();
+        var init = await workspace.Run(workspace.Root, "init", "--harness", "claude", "--harness", "copilot",
+            "--mcp", "officeimo", "--root", ".", "--mcp", "jira");
+        init.AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "doctor")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "mcp", "update", "officeimo")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "mcp", "update", "jira")).AssertExitCode(0);
+
+        var config = Path.Combine(workspace.Root, ".mcp.json");
+        using (var json = JsonDocument.Parse(File.ReadAllText(config)))
+        {
+            var servers = json.RootElement.GetProperty("mcpServers");
+            Assert.Equal("devkit", servers.GetProperty("officeimo").GetProperty("command").GetString());
+            Assert.Equal(["mcp", "serve", "officeimo"],
+                servers.GetProperty("officeimo").GetProperty("args").Deserialize<string[]>()!);
+            Assert.Equal("devkit", servers.GetProperty("jira").GetProperty("command").GetString());
+            Assert.Equal(["mcp", "serve", "jira"],
+                servers.GetProperty("jira").GetProperty("args").Deserialize<string[]>()!);
+        }
+
+        (await workspace.Run(workspace.Root, "remove", "--mcp", "jira", "--mcp", "officeimo")).AssertExitCode(0);
+        Assert.DoesNotContain("\"officeimo\"", File.ReadAllText(config));
+        Assert.DoesNotContain("\"jira\"", File.ReadAllText(config));
+        Assert.False(File.Exists(Path.Combine(workspace.Root, ".devkit", "mcp.json")));
+        Assert.False(File.Exists(Path.Combine(workspace.Root, ".devkit", "jira-mcp.json")));
+    }
+
+    [Fact]
+    public async Task AddingAHarnessCopiesPreviouslyInstalledMcpFeatures()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode",
+            "--mcp", "officeimo", "--root", ".", "--mcp", "jira")).AssertExitCode(0);
+
+        var addHarness = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--harness", "claude");
+
+        addHarness.AssertExitCode(0);
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".mcp.json")));
+        var servers = json.RootElement.GetProperty("mcpServers");
+        Assert.True(servers.TryGetProperty("officeimo", out _));
+        Assert.True(servers.TryGetProperty("jira", out _));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".opencode", "opencode.jsonc")));
+    }
+
+    [Fact]
+    public async Task RestoreRebuildsOfficeImoRootsForNonOpenCodeHarnesses()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "claude",
+            "--mcp", "officeimo", "--root", ".")).AssertExitCode(0);
+        var roots = Path.Combine(workspace.Root, ".devkit", "officeimo", "roots");
+        File.Delete(roots);
+
+        var restore = await workspace.Run(workspace.Root, "restore");
+
+        restore.AssertExitCode(0);
+        Assert.True(File.Exists(roots));
+        Assert.Equal(workspace.Root + "\n", File.ReadAllText(roots));
+    }
+
+    [Fact]
+    public async Task StandaloneMcpUpdatesRequireASavedProjectHarnessSelection()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode")).AssertExitCode(0);
+        File.WriteAllText(Path.Combine(workspace.Root, ".devkit", "project.json"),
+            """{"schema":1,"knowledgeBase":false,"openCodeAgent":false,"assets":{}}""");
+
+        var officeImo = await workspace.Run(workspace.Root, "mcp", "update", "officeimo");
+        var jira = await workspace.Run(workspace.Root, "mcp", "update", "jira");
+
+        officeImo.AssertExitCode(1);
+        jira.AssertExitCode(1);
+        Assert.Contains("No saved harness selection found", officeImo.Error);
+        Assert.Contains("No saved harness selection found", jira.Error);
+    }
+
+    [Fact]
     public async Task JiraUsesGlobalRegistrationWhenProjectConfigIsTracked()
     {
         using var workspace = new CliWorkspace();
-        (await workspace.Run(workspace.Root, "init", "--mcp", "officeimo", "--root", ".")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--mcp", "officeimo", "--root", ".")).AssertExitCode(0);
         const string relativeConfig = ".opencode/opencode.jsonc";
         var config = Path.Combine(workspace.Root, relativeConfig);
         var original = File.ReadAllText(config);
@@ -175,7 +259,7 @@ public sealed class ProjectManagementTests
               "model": "unchanged"
             }
             """);
-        var init = await workspace.Run(workspace.Root, "init", "--mcp", "officeimo", "--root", ".");
+        var init = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--mcp", "officeimo", "--root", ".");
         init.AssertExitCode(0);
         Assert.Equal(["."], await ReadFolders(workspace));
 

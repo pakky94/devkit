@@ -49,10 +49,12 @@ Select only the agents you want available across projects. Devkit installs them 
 
 Devkit can register [OfficeIMO](https://officeimo.com/agents/) as a local MCP server in OpenCode V2. Run these commands on the host running OpenCode, with `dotnet` available to OpenCode. OfficeIMO runs through `dotnet dnx` from a pinned NuGet package, which is downloaded on first launch. It needs a .NET 10 SDK with `dnx --yes` support, or a newer SDK with the .NET 10 runtime.
 
+Project setup can also install OfficeIMO for Claude Code and GitHub Copilot. Those harnesses use the project `.mcp.json` and start OfficeIMO through `devkit mcp serve officeimo`; the `devkit` launcher must be available on their `PATH`. The wrapper reads the ignored, per-checkout folder list and passes only those roots to OfficeIMO.
+
 ```sh
 # Preview and configure OfficeIMO during project setup
-devkit init . --mcp officeimo --root . --dry-run
-devkit init . --mcp officeimo --root .
+devkit init . --harness opencode --mcp officeimo --root . --dry-run
+devkit init . --harness opencode --mcp officeimo --root .
 
 # Configure the OpenCode user, from anywhere
 devkit mcp install officeimo --global --root "$HOME/Work Documents"
@@ -62,6 +64,8 @@ devkit mcp update officeimo
 devkit mcp update officeimo --global --dry-run
 ```
 
+Project MCP updates use the saved harness selection. If you installed a project MCP directly with `devkit mcp install` before initializing the project harness preference, run `devkit init . --harness opencode` first; updates error rather than assuming a legacy harness.
+
 In interactive `devkit init`, OfficeIMO is checked when already installed. Highlight OfficeIMO and press **Right** to open its folder panel. Choose **Add folder**, or select a saved path to edit or delete it. Press **Left** to return to the feature list and **Enter** there to continue setup. A new install needs at least one folder; when adding the first, the prompt suggests the project checkout.
 
 Uncheck OfficeIMO and confirm the preview to remove its project registration. Devkit keeps your local folder choices for reinstalling. If OfficeIMO is also installed globally, OpenCode can use the global registration in this project again.
@@ -70,7 +74,7 @@ You can also install OfficeIMO on its own with `devkit mcp install officeimo --r
 
 You can type a home-relative path such as `$HOME/Downloads/project-docs` or `~/Downloads/project-docs` directly at the folder prompt.
 
-In a checkout with its own setup, OpenCode uses that setup instead of the global one. OfficeIMO enforces the folder list and exposes its native tools.
+In a checkout with its own setup, each selected harness uses the project registration instead of a global OpenCode registration. OfficeIMO enforces the folder list and exposes its native tools.
 
 ### Analyze downloaded documents
 
@@ -78,7 +82,7 @@ For regular downloads, create a folder for the project and add it as another Off
 
 ```sh
 mkdir -p "$HOME/Downloads/project-docs"
-devkit init . --mcp officeimo --root . --root "$HOME/Downloads/project-docs"
+devkit init . --harness opencode --mcp officeimo --root . --root "$HOME/Downloads/project-docs"
 ```
 
 Save the document there and give the project agent its path. For a one-off document, you can copy it into a folder OfficeIMO already uses instead. If you choose Downloads itself as a root, OfficeIMO can access other files there too.
@@ -87,7 +91,7 @@ Devkit preserves unrelated OpenCode settings and reports a conflict if the targe
 
 ### Restore local settings in a worktree
 
-Commit the project OpenCode config, `.devkit/mcp.json`, and `.devkit/officeimo/.gitignore`. Keep `.devkit/officeimo/roots` ignored. Devkit saves your original folder choices under the clone's shared Git directory, outside Git's tracked files. Linked worktrees share those choices; a separate clone needs its own setup.
+Commit the project harness config (`.opencode/opencode.jsonc` for OpenCode or `.mcp.json` for Claude Code/GitHub Copilot), `.devkit/mcp.json`, and `.devkit/officeimo/.gitignore`. Keep `.devkit/officeimo/roots` ignored. Devkit saves your original folder choices under the clone's shared Git directory, outside Git's tracked files. Linked worktrees share those choices; a separate clone needs its own setup.
 
 Run `devkit restore` in the new worktree (or add it to `worktree.setup` in `paseo.json` for trusted worktrees). Use `devkit restore --dry-run` to preview. A relative path such as `.` resolves from the new worktree root; an absolute path stays fixed, and a home-relative path still resolves from your home. Restore regenerates the ignored folder list only. When you change your choices, run restore again in any worktree you want to refresh.
 
@@ -116,33 +120,37 @@ Approve multiple names to use more than one Jira instance in a checkout. Agents 
 
 A global registration still requires local approval for each checkout. To register Jira only in a checkout with untracked OpenCode configuration, run `devkit mcp install jira`. Keep that configuration and `.devkit/jira-mcp.json` out of Git: the command contains this machine's Devkit path. `devkit remove --mcp jira` removes a project registration; use the browser to remove checkout approval as well. The MCP can search with JQL, fetch an issue by key, and read comments under the Jira account's permissions.
 
+During `devkit init`, selecting Claude Code or GitHub Copilot installs Jira in `.mcp.json` using the `devkit mcp serve jira` launcher command. As with the other non-OpenCode project MCP setup, the Devkit launcher must be available on the harness's `PATH`.
+
 Check the connection with `/mcps` in an open OpenCode session for the checkout. On OpenCode 2.6.7, [`mcp list` can report no configured servers before the checkout finishes loading](https://github.com/anomalyco/opencode/issues/54192). Check again using the same running OpenCode instance.
 
 JQL search accepts up to 8,000 characters and sends the query in the URL. Jira or its reverse proxy may reject a shorter query if the encoded URL exceeds its limit. If this happens, shorten or split the query.
 
 ## Initialize a project
 
-Run `devkit init` in a project root, or `devkit init ./new-project` to set up a new Git checkout. Select features with Space and continue with Enter. If you select the Markdown KB, choose an existing directory to adopt or a new one to create (default: `kb/`). Review the preview before applying.
+Run `devkit init` in a project root, or `devkit init ./new-project` to set up a new Git checkout. First choose one or more coding harnesses in the separate harness panel; then select features with Space and continue with Enter. If you select the Markdown KB, choose an existing directory to adopt or a new one to create (default: `kb/`). Review the preview before applying.
 
 Scripts and agents select features explicitly and don't get prompts:
 
 ```sh
-devkit init . --kb --opencode --dry-run
-devkit init . --kb --opencode
-devkit init . --kb --kb-dir "docs/project knowledge"
-devkit init . --opencode
-devkit init . --bundle ponytail --dry-run
-devkit init . --bundle ponytail
-devkit init . --kb --mcp officeimo --root .
+devkit init . --harness opencode --kb --agent kb-manager --dry-run
+devkit init . --harness opencode --kb --agent kb-manager
+devkit init . --harness claude --harness copilot --kb --kb-dir "docs/project knowledge"
+devkit init . --harness copilot --agent kb-manager
+devkit init . --harness opencode --bundle ponytail --dry-run
+devkit init . --harness opencode --bundle ponytail
+devkit init . --harness claude --harness copilot --kb --mcp officeimo --root .
 ```
 
-`--kb` adds a managed `AGENTS.md` block, installs the `kb-guide` and `kb-grill` skills, and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--opencode` installs just the `kb-manager` agent, which can later help set up the KB. If Devkit already installed the agent globally for this user, `init` skips creating a project copy and reports why. Existing project copies stay in place and continue to be managed by `devkit update` if they were already tracked. Select the agent in a fresh OpenCode session and ask it to initialize or maintain the project KB. Omitting features from a scripted `init` leaves them installed. Separate KB repositories are not supported.
+`--harness` accepts `opencode`, `claude`, or `copilot` and may be repeated. The selected set is saved in `.devkit/project.json`. Existing projects keep their saved set when no harness flags are supplied. When changing it from a script, name every currently selected harness with `--harness` to keep it or `--remove-harness` to remove it; otherwise init errors. For example, replace OpenCode with Copilot using `--harness copilot --remove-harness opencode`. Deselected harness setup is retained and reported as potentially unused by init and `devkit doctor`. `devkit features status` reports the saved harness set.
 
-After rebuilding the CLI, run `devkit init . --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
+Every selected feature is installed for each selected harness. Skills and agents use harness-compatible project locations; the KB feature also adds the instructions file read by that harness. `--kb` installs the `kb-guide` and `kb-grill` skills and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--agent kb-manager` installs the project agent for each selected harness. If Devkit already installed the OpenCode agent globally for this user, init skips only the project OpenCode copy and reports why. Omitting features from a scripted `init` leaves them installed. Separate KB repositories are not supported.
+
+After rebuilding the CLI, run `devkit init . --harness opencode --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
 
 ### Install a bundle
 
-A bundle is a named group of project assets you install together. Choose it in interactive `init`, or pass `--bundle <name>`. Repeat `--bundle` for different names and combine it with `--kb` or `--opencode` as needed. Run `devkit --help` to see the available bundles.
+A bundle is a named group of project assets you install together. Choose it in interactive `init`, or pass `--bundle <name>`. Repeat `--bundle` for different names and combine it with `--kb` or `--agent kb-manager` as needed. On a new project, also pass one or more `--harness` flags. Run `devkit --help` to see the available bundles.
 
 The opt-in **`ponytail`** bundle installs three skills:
 
@@ -152,9 +160,9 @@ The opt-in **`ponytail`** bundle installs three skills:
 | [`ponytail-review`](toolkit/skills/ponytail-review/SKILL.md) | Review a change and the code it affects. |
 | [`ponytail-audit`](toolkit/skills/ponytail-audit/SKILL.md) | Audit a package or repo and get a ranked report. |
 
-In OpenCode, mention `@ponytail`, `@ponytail-review`, or `@ponytail-audit` in your prompt. The skills are adapted from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) and installed with its [MIT license](toolkit/skills/ponytail/LICENSE). They don't need the upstream plugin.
+Invoke the installed skills using the selected harness's normal skill mechanism. In OpenCode, mention `@ponytail`, `@ponytail-review`, or `@ponytail-audit` in your prompt. The skills are adapted from [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) and installed with its [MIT license](toolkit/skills/ponytail/LICENSE). They don't need the upstream plugin.
 
-Bundle files are tracked individually. `devkit update` refreshes installed files; rerun `devkit init --bundle <name>` to add any new bundle members. If an unmanaged file blocks installation, review and move it aside before retrying.
+Bundle files are tracked individually per harness. `devkit update` refreshes installed files; rerun `devkit init --bundle <name>` to add any new bundle members to the saved harness set. If an unmanaged file blocks installation, review and move it aside before retrying.
 
 Commit `.devkit/` and the installed files with the project. If an earlier devkit installed files without a manifest, review and move the old skill or agent aside and remove only the old devkit block from `AGENTS.md` before running `init` again. The new installer will reuse the existing KB location and won't claim untracked files as its own.
 
@@ -183,7 +191,7 @@ devkit mcp install officeimo --root . --root "$HOME/Work Documents"
 
 If `paths` is `null`, Devkit has no saved choices for this clone. `legacyResolvedPaths` may show a previously generated list, which cannot tell you whether the original choices were relative.
 
-Select one or more features with `remove --kb`, `--opencode`, `--bundle <name>`, or `--mcp officeimo`. If a selected managed asset has local edits, Devkit reports the conflict before writing changes. Removing KB guidance keeps the KB pages and configured directory; removing OfficeIMO keeps the saved folder choices. Removal acts on the current checkout and leaves global configuration alone.
+Select one or more features with `remove --kb`, `--agent kb-manager`, `--bundle <name>`, or `--mcp officeimo`. If a selected managed asset has local edits, Devkit reports the conflict before writing changes. Removing KB guidance keeps the KB pages and configured directory; removing OfficeIMO keeps the saved folder choices. Removal acts on the current checkout and leaves global configuration alone.
 
 ## Update a project's installed assets
 

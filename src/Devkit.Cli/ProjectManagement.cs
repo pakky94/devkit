@@ -7,16 +7,16 @@ internal static partial class ProjectSetup
     internal const string ManagementUsage =
         "devkit features list [--json]\n"
         + "  devkit features status [--json]\n"
-        + "  devkit remove [--kb] [--opencode] [--bundle <name>]... [--mcp <name>]... [--dry-run]";
+        + "  devkit remove [--kb] [--agent <name>]... [--bundle <name>]... [--mcp <name>]... [--dry-run]";
 
     private static IEnumerable<Feature> Features()
     {
         yield return new("--kb", null, "Markdown knowledge base guidance and skills", KbAssets);
-        yield return new("--opencode", null, "OpenCode KB manager agent", [OpenCodeAgent]);
+        yield return new("--agent", GlobalAgents.KbManager, "KB manager agent for supported harnesses", AgentAssets);
         foreach (var (name, assets) in Bundles)
             yield return new("--bundle", name, $"{name} project bundle", assets);
-        yield return new("--mcp", McpIntegrations.Name, "OfficeIMO MCP server for OpenCode", []);
-        yield return new("--mcp", McpIntegrations.JiraName, "Jira MCP server for OpenCode", []);
+        yield return new("--mcp", McpIntegrations.Name, "OfficeIMO document MCP server", []);
+        yield return new("--mcp", McpIntegrations.JiraName, "Read-only Jira MCP server", []);
     }
 
     internal static int ListFeatures(string[] options, bool showStatus)
@@ -51,10 +51,13 @@ internal static partial class ProjectSetup
             }
         }).ToArray();
         if (options.Length > 0)
-            Console.WriteLine(JsonSerializer.Serialize(new { project = root, features = status }));
+            Console.WriteLine(JsonSerializer.Serialize(new { project = root, harnesses = manifest?.Harnesses ?? [], features = status }));
         else
+        {
+            Console.WriteLine($"Harnesses: {(manifest?.Harnesses is { Length: > 0 } harnesses ? string.Join(", ", harnesses) : "(none saved)")}");
             foreach (var feature in status)
                 Console.WriteLine($"{feature.id}\t{(feature.installed ? "installed" : "not installed")}");
+        }
         return 0;
     }
 
@@ -72,7 +75,7 @@ internal static partial class ProjectSetup
                 continue;
             }
 
-            var name = (option is "--bundle" or "--mcp") && i + 1 < options.Length ? options[++i] : null;
+            var name = (option is "--agent" or "--bundle" or "--mcp") && i + 1 < options.Length ? options[++i] : null;
             var feature = Array.Find(features, feature => feature.Option == option && feature.Name == name);
             if (feature is null || selected.Contains(feature))
                 return ManagementError($"Unknown or repeated feature: {option} {name}".TrimEnd());
@@ -88,7 +91,7 @@ internal static partial class ProjectSetup
         if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.Name }))
             McpIntegrations.PlanProjectRemoval(root, plan);
         if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.JiraName }))
-            McpIntegrations.PlanJira(root, plan, remove: true);
+            McpIntegrations.PlanJira(root, plan, [], remove: true);
 
         if (plan.Count == 0)
             Console.WriteLine("None of the selected features are managed in this project.");
@@ -118,11 +121,11 @@ internal static partial class ProjectSetup
                     PlanAssetRemoval(root, target, managedBlock: false, manifest, plan);
                 manifest = manifest with { KnowledgeBase = false };
             }
-            if (feature.Option == "--opencode")
-                manifest = manifest with { OpenCodeAgent = false };
+            if (feature.Option == "--agent")
+                manifest = manifest with { KbManagerAgent = false };
         }
 
-        plan.Add(manifest is { KnowledgeBase: false, OpenCodeAgent: false, Assets.Count: 0 }
+        plan.Add(manifest is { KnowledgeBase: false, KbManagerAgent: false, Assets.Count: 0 }
             ? new Change(manifestFile, null, manifestText)
             : ManifestChange(manifestFile, manifest, manifestText));
     }
@@ -130,7 +133,7 @@ internal static partial class ProjectSetup
     private static bool IsManaged(Feature feature, Manifest? manifest) =>
         manifest is not null && (feature.Assets.Any(asset => manifest.Assets.ContainsKey(asset.Target))
             || (feature.Option == "--kb" && (manifest.KnowledgeBase || LegacyKbSkillTargets.Any(manifest.Assets.ContainsKey)))
-            || (feature.Option == "--opencode" && manifest.OpenCodeAgent));
+            || (feature.Option == "--agent" && manifest.KbManagerAgent));
 
     private static void PlanAssetRemoval(string root, string target, bool managedBlock, Manifest manifest, List<Change> plan)
     {

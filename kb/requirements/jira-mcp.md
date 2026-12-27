@@ -2,9 +2,11 @@
 
 ## Ship the Jira server with Devkit
 
-Devkit maintains the Jira MCP server in this repository and delivers it through the normal Devkit install and update flow. Users opt in to the named `jira` integration, and OpenCode starts it locally without a separate server install.
+Devkit maintains the Jira MCP server in this repository and delivers it through the normal Devkit install and update flow. Users opt in to the named `jira` integration, and each selected harness starts it locally without a separate server install. OpenCode uses its project configuration; Claude Code and GitHub Copilot use `.mcp.json` and the `devkit mcp serve jira` launcher command.
 
-Registration in OpenCode's user configuration is the recommended setup and still requires explicit checkout approval. A project registration contains the machine's Devkit executable path. Devkit refuses to add or update it in tracked OpenCode configuration.
+Registration in OpenCode's user configuration is the recommended global setup and still requires explicit checkout approval. A project registration installed through standalone `devkit mcp install jira` contains the machine's Devkit executable path. Devkit refuses to add or update it in tracked OpenCode configuration. Project registration through `devkit init` for Claude Code or GitHub Copilot uses the launcher command rather than embedding that executable path.
+
+Project MCP update uses the saved harness selection and errors if one is not present. After a standalone project install, initialize the selection with `devkit init . --harness opencode` before running `devkit mcp update jira`.
 
 ## Read issues from self-hosted Jira
 

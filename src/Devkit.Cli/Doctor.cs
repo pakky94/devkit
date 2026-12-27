@@ -15,6 +15,8 @@ internal static class Doctor
     {
         var root = RequireGitRoot();
         var problems = 0;
+        var warnings = 0;
+        var warnedUnusedTargets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var relative in Manifests)
         {
             var file = FileTarget(root, relative);
@@ -44,15 +46,57 @@ internal static class Doctor
                     }
 
                     var text = FileText.Read(target).Text;
-                    var actual = asset.Name == "AGENTS.md"
-                        ? Fingerprint(NormalizeLines(FindInstructionsBlock(text) is { } block
-                            ? text.Substring(block.Start, block.Length)
-                            : string.Empty))
-                        : Fingerprint(NormalizeLines(text));
+                    string actual;
+                    if (relative is ".devkit/mcp.json" or ".devkit/jira-mcp.json")
+                    {
+                        var integration = relative == ".devkit/mcp.json" ? McpIntegrations.Name : McpIntegrations.JiraName;
+                        var path = asset.Name == ".mcp.json"
+                            ? new[] { "mcpServers", integration }
+                            : new[] { "mcp", "servers", integration };
+                        actual = OpenCodeJson.Find(text, path) is { } entry
+                            ? McpIntegrations.EntryFingerprint(entry)
+                            : Fingerprint("");
+                    }
+                    else
+                        actual = asset.Name == "AGENTS.md"
+                            ? Fingerprint(NormalizeLines(FindInstructionsBlock(text) is { } block
+                                ? text.Substring(block.Start, block.Length)
+                                : string.Empty))
+                            : Fingerprint(NormalizeLines(text));
                     if (asset.Value.GetString() != actual)
                     {
                         Report("ERROR", $"{asset.Name}: tracked file has local edits");
                         problems++;
+                    }
+                }
+                if (relative == ".devkit/project.json" &&
+                    manifest.TryGetProperty("harnesses", out var harnesses) &&
+                    harnesses.ValueKind == JsonValueKind.Array)
+                {
+                    var selected = harnesses.EnumerateArray()
+                        .Where(item => item.ValueKind == JsonValueKind.String)
+                        .Select(item => item.GetString())
+                        .ToHashSet(StringComparer.Ordinal);
+                    if (selected.Count == 0 || selected.Any(item => !HarnessSupport.All.Contains(item, StringComparer.Ordinal)))
+                    {
+                        Report("ERROR", $"{relative}: invalid or empty harness selection");
+                        problems++;
+                    }
+                    foreach (var asset in assets.EnumerateObject())
+                    {
+                        var harness = HarnessSupport.TargetHarness(asset.Name);
+                        if (harness is not null && !selected.Contains(harness) && warnedUnusedTargets.Add(asset.Name))
+                        {
+                            Report("WARN", $"{asset.Name}: retained setup may be unused because {harness} is not selected");
+                            warnings++;
+                        }
+                        else if (asset.Name == ".mcp.json" &&
+                                 !selected.Contains(HarnessSupport.Claude) && !selected.Contains(HarnessSupport.Copilot) &&
+                                 warnedUnusedTargets.Add(asset.Name))
+                        {
+                            Report("WARN", ".mcp.json: retained setup may be unused because Claude Code and GitHub Copilot are not selected");
+                            warnings++;
+                        }
                     }
                 }
             }
@@ -82,8 +126,10 @@ internal static class Doctor
             }
         }
 
-        if (problems == 0)
+        if (problems == 0 && warnings == 0)
             Console.WriteLine($"OK: no Devkit project problems found in {root}");
+        else if (problems == 0)
+            Console.WriteLine($"Found {warnings} warning(s) and no errors.");
         else
             Console.WriteLine($"Found {problems} problem(s).");
         return problems == 0 ? 0 : 1;

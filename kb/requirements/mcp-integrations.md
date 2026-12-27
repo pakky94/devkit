@@ -2,11 +2,11 @@
 
 ## Install a named integration
 
-Devkit offers opt-in, named MCP integrations for OpenCode. The first Devkit release shipped OfficeIMO. The [Jira MCP requirements](jira-mcp.md) cover the first server maintained and shipped with Devkit.
+Devkit offers opt-in, named MCP integrations. Project `devkit init` installs the integration for every selected harness: OpenCode uses its project config, while Claude Code and GitHub Copilot use `.mcp.json`. Standalone global MCP setup remains OpenCode-only. The first Devkit release shipped OfficeIMO. The [Jira MCP requirements](jira-mcp.md) cover the first server maintained and shipped with Devkit.
 
-Users can install OfficeIMO globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running OpenCode.
+Users can install OfficeIMO globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running the selected harness.
 
-Devkit previews changes before applying them. It manages a pinned OfficeIMO package version and updates only the OpenCode entry it owns. Updates preserve authorized folders and unrelated OpenCode settings. If a manually configured OfficeIMO entry already exists in the target scope, Devkit reports the conflict and leaves that entry intact.
+Devkit previews changes before applying them. It manages a pinned OfficeIMO package version and updates only the entry it owns in each selected harness's configuration. Updates preserve authorized folders and unrelated settings. If a manually configured OfficeIMO entry already exists in the target scope, Devkit reports the conflict and leaves that entry intact.
 
 ## Supply OfficeIMO's required folders
 
@@ -18,9 +18,9 @@ When a project has its own OfficeIMO setup, that setup replaces the global setup
 
 ## Use OfficeIMO's native tools
 
-Agents can use OfficeIMO's native tools, including document inspection, search, fetch, and conversion. Devkit does not add a file permission system, filter tools, or change OfficeIMO's write and overwrite behavior.
+Agents can use OfficeIMO's native tools, including document inspection, search, fetch, and conversion. Devkit does not add a file permission system, filter tools, or change OfficeIMO's write and overwrite behavior. Claude Code and GitHub Copilot start the server through `devkit mcp serve officeimo`, which reads the checkout's ignored folder list before launching the pinned package.
 
-**Scenario:** Given a global setup with `~/WorkDocs` and a project setup with `~/ClientDocs`, when OpenCode starts OfficeIMO for the project, the server receives only `~/ClientDocs` as its allowed root. OfficeIMO applies its own rules to exports there and rejects requests for files in `~/WorkDocs`.
+**Scenario:** Given a global setup with `~/WorkDocs` and a project setup with `~/ClientDocs`, when a selected harness starts OfficeIMO for the project, the server receives only `~/ClientDocs` as its allowed root. OfficeIMO applies its own rules to exports there and rejects requests for files in `~/WorkDocs`.
 
 ## Setup and updates
 
@@ -28,11 +28,11 @@ In interactive `devkit init`, OfficeIMO is unchecked for a new installation. Ins
 
 When a Devkit-managed OfficeIMO registration is present in the checkout, interactive `init` labels it installed and checks it by default. With OfficeIMO highlighted, Right opens the folder panel, which lists the saved choices and lets users add, edit, or delete individual paths. Left returns to the feature list with the current selections and folder edits intact. Enter on the feature list continues setup without opening the folder panel or changing an untouched installation. Folder changes require at least one path and are saved only after confirmation.
 
-Unchecking an installed OfficeIMO entry in interactive `init` previews removal of the project registration. The CLI equivalent is `devkit remove --mcp officeimo`, with `--dry-run` to preview. Devkit removes its OpenCode server entry and stops tracking it in that checkout. It preserves unrelated settings, local folder choices, and global registrations. A manually configured or locally edited entry is not removed. Omitting `--mcp` in non-interactive `init` does not remove a registration.
+Unchecking an installed OfficeIMO entry in interactive `init` previews removal of all project registrations. The CLI equivalent is `devkit remove --mcp officeimo`, with `--dry-run` to preview. Devkit removes only its entries and stops tracking them in that checkout. It preserves unrelated settings, local folder choices, and global registrations. A manually configured or locally edited entry is not removed. Omitting `--mcp` in non-interactive `init` does not remove a registration.
 
-**Scenario:** Given a project with an OfficeIMO setup, when the user runs `devkit init . --mcp officeimo --root . --root "$HOME/Downloads/project-docs"`, OfficeIMO receives the checkout and the dedicated downloads folder. A file under that downloads folder is available to the project agent through OfficeIMO; Downloads itself is not added.
+**Scenario:** Given a project with an OpenCode harness selection and an OfficeIMO setup, when the user runs `devkit init . --harness opencode --mcp officeimo --root . --root "$HOME/Downloads/project-docs"`, OfficeIMO receives the checkout and the dedicated downloads folder. A file under that downloads folder is available to the project agent through OfficeIMO; Downloads itself is not added.
 
-`devkit mcp install officeimo --root <folder>` configures the current checkout; `--global` configures the OpenCode user. Repeat `--root` to supply multiple folders, and rerun install to replace the list. `devkit mcp update officeimo` refreshes the pinned registration in the selected scope without changing the folder list. Both commands support `--dry-run`. The first release pins `OfficeIMO.Tool@4.0.1`.
+`devkit mcp install officeimo --root <folder>` configures the current checkout for OpenCode; `--global` configures the OpenCode user. Repeat `--root` to supply multiple folders, and rerun install to replace the list. Project `devkit mcp update officeimo` uses the project's saved harness selection and errors if none is saved; after a direct project install, initialize a selection with `devkit init . --harness opencode` before updating. Global update remains OpenCode-scoped. Both commands support `--dry-run`. The first release pins `OfficeIMO.Tool@4.0.1`.
 
 ## Discover supported settings and read saved values
 
