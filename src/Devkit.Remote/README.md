@@ -6,6 +6,7 @@ Build the browser client with a current Node.js LTS and npm, then run the host f
 
 ```sh
 npm --prefix src/Devkit.Remote.Web ci
+npm --prefix src/Devkit.Remote.Web test
 npm --prefix src/Devkit.Remote.Web run build
 opencode service status
 dotnet run --project src/Devkit.Remote

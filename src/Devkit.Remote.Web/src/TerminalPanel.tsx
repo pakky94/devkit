@@ -1,12 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 
 const api = '/remote/v1';
 
-export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShellId, onClose }) {
-  const hostRef = useRef(null);
+type Props = {
+  cwd: string;
+  shellId?: string | null;
+  onShellId?: (shellId: string | null) => void;
+  onClose: () => void;
+};
+
+export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShellId, onClose }: Props) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState('Connecting…');
 
   useEffect(() => {
@@ -25,6 +32,7 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    if (!hostRef.current) return;
     terminal.open(hostRef.current);
     const fitTerminal = () => {
       try { fit.fit(); } catch {}
@@ -33,11 +41,11 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
     resizeObserver.observe(hostRef.current);
 
     let active = true;
-    let retryTimer;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryCount = 0;
     let shellId = savedShellId;
-    let socket;
-    const socketRef = { current: null };
+    let socket: WebSocket | undefined;
+    const socketRef: { current: WebSocket | null } = { current: null };
     const onData = terminal.onData(data => {
       if (socketRef.current?.readyState === WebSocket.OPEN) {
         socketRef.current.send(JSON.stringify({ type: 'input', data }));
