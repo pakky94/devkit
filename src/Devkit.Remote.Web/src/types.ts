@@ -34,6 +34,15 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  tools?: ToolInvocation[];
+}
+
+export interface ToolInvocation {
+  id: string;
+  name: string;
+  status: string;
+  input: string;
+  output: string;
 }
 
 export interface InputRequest {
@@ -68,6 +77,12 @@ export interface SessionDetails {
   session: SessionEntry;
   messages: ChatMessage[];
   requests: InputRequest[];
+  olderCursor: string | null;
+}
+
+export interface SessionMessagePage {
+  messages: ChatMessage[];
+  olderCursor: string | null;
 }
 
 export interface SessionSnapshot {

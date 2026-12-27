@@ -38,6 +38,33 @@ public static class SessionActionEndpoints
             request.Answer.Values.Sum(AnswerSize) > 4096
                 ? Results.BadRequest(new { error = "Answer must contain 1–64 safe field keys and at most 4096 characters." })
                 : await Forward(adapter, sessionId, $"form/{Uri.EscapeDataString(requestId)}/reply", HttpMethod.Post, new { answer = request.Answer }, token));
+
+        api.MapGet("/{sessionId}/messages", async (string sessionId, string? cursor, OpenCodeAdapter adapter, CancellationToken token) =>
+        {
+            if (!ValidSessionId(sessionId))
+                return Results.BadRequest(new { error = "Invalid session ID." });
+            if (string.IsNullOrWhiteSpace(cursor) || cursor.Length > 8192)
+                return Results.BadRequest(new { error = "A valid message cursor is required." });
+            try
+            {
+                var page = await adapter.ReadOlderMessagesAsync(sessionId, cursor, token);
+                return page is null
+                    ? Results.NotFound(new { error = "Session not found." })
+                    : Results.Ok(page);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem("Could not load older session messages.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (JsonException)
+            {
+                return Results.Problem("OpenCode returned invalid session messages.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return Results.Problem("OpenCode did not respond before older messages timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+            }
+        });
     }
 
     private static async Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token)

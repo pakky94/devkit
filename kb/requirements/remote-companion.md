@@ -24,6 +24,8 @@ The first release runs on a Linux host for one local operator. The service liste
 
 The browser shows pending permission requests and questions and lets the operator answer them. It can submit a prompt to continue a selected session and interrupt an active run. If a request has already been resolved in the TUI or on another device, the browser reconciles its state with the harness and does not apply the answer again; an unconfirmed action is not automatically repeated.
 
+The transcript initially loads the newest page of messages and requests older pages only when the operator scrolls to the top or chooses **Load older messages**. Loading older history preserves the visible scroll position. Assistant tool calls are shown inline in collapsed-by-default details with their status, input, and available text output. Consecutive tool calls are grouped into a single collapsed disclosure until a user or assistant text message separates them.
+
 When run as the user who owns the managed OpenCode service, the companion discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings.
 
 ## Recover after losing the connection

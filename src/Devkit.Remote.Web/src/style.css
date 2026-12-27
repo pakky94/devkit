@@ -202,6 +202,40 @@ a { color: inherit; text-decoration: none; }
 .agent-window .conversation-head { min-height: 48px; }
 .agent-window .conversation-body { min-height: 0; flex: 1; }
 .agent-window .composer-wrap { flex: 0 0 auto; }
+.history-loader { display: flex; align-items: center; justify-content: center; min-height: 31px; gap: 10px; padding: 2px 8px 10px; }
+.history-loader button { padding: 5px 10px; border: 1px solid #dfe7dd; border-radius: 5px; color: #647d66; background: #f8faf7; font-size: 9px; }
+.history-loader button:hover:not(:disabled) { border-color: #b7cbb4; background: #edf4eb; }
+.history-loader button:disabled { opacity: .65; }
+.history-loader span { color: #a24942; font-size: 9px; }
+.message-content { min-width: 0; flex: 1; }
+.tool-call { margin-top: 8px; overflow: hidden; border: 1px solid #e3e8e1; border-radius: 5px; background: #fafbf9; }
+.tool-call summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; color: #687568; cursor: pointer; list-style: none; }
+.tool-call summary::-webkit-details-marker { display: none; }
+.tool-call summary::before { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid #8a9689; content: ''; transition: transform .12s ease; }
+.tool-call[open] summary::before { transform: rotate(90deg); }
+.tool-call summary .icon { width: 12px; height: 12px; }
+.tool-call summary strong { color: #4c594c; font-family: var(--mono); font-size: 9px; font-weight: 500; }
+.tool-call-status { margin-left: auto; color: #899488; font-size: 8px; text-transform: uppercase; }
+.tool-call-status.completed { color: #5c8960; }
+.tool-call-status.error { color: #b94d45; }
+.tool-call-group { margin-top: 8px; overflow: hidden; border: 1px solid #e3e8e1; border-radius: 5px; background: #fafbf9; }
+.tool-call-group > summary { display: flex; align-items: center; gap: 7px; padding: 8px 9px; color: #687568; cursor: pointer; list-style: none; }
+.tool-call-group > summary::-webkit-details-marker { display: none; }
+.tool-call-group > summary::before { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid #8a9689; content: ''; transition: transform .12s ease; }
+.tool-call-group[open] > summary::before { transform: rotate(90deg); }
+.tool-call-group > summary .icon { width: 12px; height: 12px; }
+.tool-call-group > summary strong { color: #4c594c; font-family: var(--mono); font-size: 9px; font-weight: 500; }
+.tool-call-group > summary > span { margin-left: auto; color: #899488; font-size: 8px; text-transform: uppercase; }
+.tool-call-group-body { padding: 0 8px 7px 25px; }
+.tool-call-content { margin: 0 0 5px; overflow: hidden; border: 1px solid #e7ebe5; border-radius: 4px; background: #fff; }
+.tool-call-content > summary { display: flex; align-items: center; gap: 8px; padding: 6px 8px; color: #687568; cursor: pointer; list-style: none; }
+.tool-call-content > summary::-webkit-details-marker { display: none; }
+.tool-call-content > summary::before { width: 0; height: 0; border-top: 3px solid transparent; border-bottom: 3px solid transparent; border-left: 4px solid #8a9689; content: ''; transition: transform .12s ease; }
+.tool-call-content[open] > summary::before { transform: rotate(90deg); }
+.tool-call-content > summary > strong { color: #4c594c; font-family: var(--mono); font-size: 8px; font-weight: 500; }
+.tool-call-body { display: grid; gap: 4px; padding: 1px 8px 8px; }
+.tool-call-body > span { margin-top: 5px; color: #8d978b; font-size: 7px; letter-spacing: .08em; }
+.tool-call-body pre { max-height: 260px; overflow: auto; margin: 0; padding: 7px; border-radius: 4px; color: #506050; background: #f0f3ef; font-family: var(--mono); font-size: 8px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace-empty-pane { display: flex; align-items: center; justify-content: center; min-height: 160px; flex: 1; flex-direction: column; gap: 7px; color: #889488; text-align: center; }
 .workspace-empty-pane .icon { width: 20px; height: 20px; color: #88a489; }
 .workspace-empty-pane strong { color: #5a685a; font-size: 11px; }

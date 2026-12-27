@@ -5,6 +5,8 @@ namespace Devkit.Remote;
 
 internal sealed class OpenCodeAdapter(HttpClient http)
 {
+    private const int MessagePageSize = 30;
+
     internal async Task<HttpResponseMessage> SendActionAsync(string sessionId, string suffix, HttpMethod method, object? body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, $"/api/session/{Uri.EscapeDataString(sessionId)}/{suffix}");
@@ -26,7 +28,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         var recent = (await recentTask).Select(session => MapSession(session, active)).ToArray();
         var selected = await selectedTask;
         return new SessionSnapshot(recent, selected is null ? null : new SessionDetails(
-            MapSession(selected.Session, active), selected.Messages, selected.Requests), selectedId is not null && selected is null);
+            MapSession(selected.Session, active), selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null);
     }
 
     private async Task<NativeDetails?> ReadSelectedAsync(string id, CancellationToken cancellationToken)
@@ -35,7 +37,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         try
         {
             var session = await ReadDataAsync<NativeSession>(path, cancellationToken);
-            var messages = ReadMessageHistoryAsync(path, cancellationToken);
+            var messages = ReadMessagePageAsync(path, null, cancellationToken);
             var permissions = ReadDataAsync<NativePermission[]>(path + "/permission", cancellationToken);
             var forms = ReadDataAsync<NativeForm[]>(path + "/form", cancellationToken);
             await Task.WhenAll(messages, permissions, forms);
@@ -43,7 +45,12 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 .Select(permission => new InputRequest(permission.Id, "permission", permission.Message ?? permission.Action, permission.Resources))
                 .Concat((await forms).Select(MapForm))
                 .ToArray();
-            return new NativeDetails(session, (await messages).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(), requests);
+            var page = await messages;
+            return new NativeDetails(
+                session,
+                (page.Data ?? []).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(),
+                requests,
+                page.Cursor?.Next);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -51,29 +58,33 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         }
     }
 
-    private async Task<List<NativeMessage>> ReadMessageHistoryAsync(string path, CancellationToken cancellationToken)
+    internal async Task<SessionMessagePage?> ReadOlderMessagesAsync(
+        string sessionId, string cursor, CancellationToken cancellationToken)
     {
-        const int pageSize = 100;
-        var messages = new List<NativeMessage>();
-        string? cursor = null;
-        var seenCursors = new HashSet<string>(StringComparer.Ordinal);
-        do
+        try
         {
-            var query = cursor is null
-                ? $"?limit={pageSize}&order=desc"
-                : $"?limit={pageSize}&cursor={Uri.EscapeDataString(cursor)}";
-            using var response = await http.GetAsync(path + "/message" + query, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var page = await response.Content.ReadFromJsonAsync<NativeMessagesResponse>(cancellationToken)
-                ?? throw new JsonException("OpenCode did not return session messages.");
-            messages.AddRange(page.Data ?? []);
-            cursor = page.Cursor?.Next;
-            if (cursor is not null && !seenCursors.Add(cursor))
-                throw new JsonException("OpenCode returned a repeated session message cursor.");
+            var path = "/api/session/" + Uri.EscapeDataString(sessionId);
+            var page = await ReadMessagePageAsync(path, cursor, cancellationToken);
+            return new SessionMessagePage(
+                (page.Data ?? []).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(),
+                page.Cursor?.Next);
         }
-        while (cursor is not null);
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
 
-        return messages;
+    private async Task<NativeMessagesResponse> ReadMessagePageAsync(
+        string path, string? cursor, CancellationToken cancellationToken)
+    {
+        var query = cursor is null
+            ? $"?limit={MessagePageSize}&order=desc"
+            : $"?limit={MessagePageSize}&cursor={Uri.EscapeDataString(cursor)}";
+        using var response = await http.GetAsync(path + "/message" + query, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<NativeMessagesResponse>(cancellationToken)
+            ?? throw new JsonException("OpenCode did not return session messages.");
     }
 
     private async Task<T> ReadDataAsync<T>(string path, CancellationToken cancellationToken)
@@ -91,12 +102,34 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private static ChatMessage? MapMessage(NativeMessage message) => message.Type switch
     {
         "user" when message.Text is not null => new(message.Id, "user", message.Text),
-        "assistant" when message.Content is not null => new(message.Id, "assistant",
-            string.Join("\n\n", message.Content.Where(part => part.Type == "text").Select(part => part.Text))),
+        "assistant" when message.Content is not null => new(
+            message.Id,
+            "assistant",
+            string.Join("\n\n", message.Content.Where(part => part.Type == "text").Select(part => part.Text)),
+            message.Content.Where(part => part.Type == "tool" && part.State is not null)
+                .Select(part => MapTool(part))
+                .ToArray()),
         "compaction" when !string.IsNullOrWhiteSpace(message.Summary) =>
             new(message.Id, "assistant", $"Compaction summary\n\n{message.Summary}"),
         _ => null
     };
+
+    private static ToolInvocation MapTool(NativePart part)
+    {
+        var state = part.State!;
+        var output = string.Join("\n", (state.Content ?? [])
+            .Select(content => content.Type == "text" ? content.Text : content.Type == "file" ? "[file output]" : null)
+            .Where(text => !string.IsNullOrWhiteSpace(text)));
+        if (string.IsNullOrWhiteSpace(output) && state.Error is { } error &&
+            error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            output = error.GetRawText();
+        return new ToolInvocation(
+            SafeText(part.Id, 200) ?? SafeText(part.Name, 200) ?? "tool",
+            SafeText(part.Name, 200) ?? "Tool",
+            SafeText(state.Status, 40) ?? "unknown",
+            SafeText(state.Input?.GetRawText(), 20_000) ?? "{}",
+            SafeText(output, 20_000) ?? "");
+    }
 
     private static InputRequest MapForm(NativeForm form) =>
         new(form.Id, "question", SafeText(form.Title, 2000) ?? "Question", [], MapFields(form.Fields));
@@ -136,18 +169,22 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeLocation(string Directory);
     private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome);
     private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary);
-    private sealed record NativePart(string Type, string? Text);
+    private sealed record NativePart(string Type, string? Text, string? Id, string? Name, NativeToolState? State);
+    private sealed record NativeToolState(string? Status, JsonElement? Input, NativeToolContent[]? Content, JsonElement? Error);
+    private sealed record NativeToolContent(string Type, string? Text);
     private sealed record NativePermission(string Id, string Action, string[] Resources, string? Message);
     private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);
     private sealed record NativeFormField(string Key, string Type, string? Title, string? Description, bool? Required, bool? Custom, NativeFormOption[]? Options, bool? Hidden, JsonElement? When);
     private sealed record NativeFormOption(string Value, string Label, string? Description);
-    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests);
+    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
 }
 
 internal sealed record SessionEntry(string Id, string Title, string Directory, string Status);
-internal sealed record ChatMessage(string Id, string Role, string Text);
+internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
+internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null);
 internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
 internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);
 internal sealed record QuestionOption(string Value, string Label, string? Description);
-internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests);
+internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
+internal sealed record SessionMessagePage(ChatMessage[] Messages, string? OlderCursor);
 internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable);

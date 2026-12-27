@@ -1,12 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
-import type { FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry } from './types';
+import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, ToolInvocation } from './types';
+import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from './transcript';
 
 type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string };
 export function AgentWindow({ session, sessionId, error }: AgentProps) {
   const [detail, setDetail] = useState<SessionDetails | null>(null);
   const [detailError, setDetailError] = useState('');
+  const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const initialScrollSession = useRef<string | null>(null);
+  const historyInitialized = useRef(false);
+  const historyHasLoadedOlder = useRef(false);
+  const loadingOlder = useRef(false);
+  const scrollAnchor = useRef<{ height: number; top: number } | null>(null);
+
+  useEffect(() => {
+    setOlderMessages([]);
+    setHistoryCursor(null);
+    setHistoryLoading(false);
+    setHistoryError('');
+    historyInitialized.current = false;
+    historyHasLoadedOlder.current = false;
+    loadingOlder.current = false;
+    initialScrollSession.current = null;
+    scrollAnchor.current = null;
+  }, [sessionId]);
+
   useEffect(() => {
     let active = true;
     let socket: WebSocket | undefined;
@@ -24,7 +48,14 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
         try {
           const frame = JSON.parse(data) as { type: string; snapshot?: { selected?: SessionDetails | null; selectionUnavailable?: boolean }; message?: string };
           if (frame.type === 'snapshot') {
-            setDetail(frame.snapshot?.selected ?? null);
+            const selected = frame.snapshot?.selected ?? null;
+            setDetail(selected);
+            if (!historyInitialized.current) {
+              setHistoryCursor(selected?.olderCursor ?? null);
+              historyInitialized.current = true;
+            } else if (!historyHasLoadedOlder.current) {
+              setHistoryCursor(selected?.olderCursor ?? null);
+            }
             setDetailError(frame.snapshot?.selectionUnavailable ? 'This session is unavailable.' : '');
           } else {
             setDetail(null);
@@ -42,13 +73,104 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
     connect();
     return () => { active = false; clearTimeout(retry); socket?.close(); };
   }, [sessionId]);
+
+  async function loadOlderMessages() {
+    if (!sessionId || !historyCursor || loadingOlder.current) return;
+    loadingOlder.current = true;
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const url = new URL(`${api}/sessions/${encodeURIComponent(sessionId)}/messages`, location.href);
+      url.searchParams.set('cursor', historyCursor);
+      const response = await fetch(url);
+      const page = await response.json() as SessionMessagePage;
+      if (!response.ok) throw new Error((page as unknown as { error?: string }).error || `Could not load older messages (${response.status}).`);
+      const body = bodyRef.current;
+      if (body) scrollAnchor.current = { height: body.scrollHeight, top: body.scrollTop };
+      historyHasLoadedOlder.current = true;
+      setOlderMessages(current => prependDistinctMessages(current, page.messages));
+      setHistoryCursor(page.olderCursor);
+    } catch (failure) {
+      setHistoryError(errorMessage(failure, 'Could not load older messages.'));
+    } finally {
+      loadingOlder.current = false;
+      setHistoryLoading(false);
+    }
+  }
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const anchor = scrollAnchor.current;
+    if (anchor) {
+      body.scrollTop = anchor.top + body.scrollHeight - anchor.height;
+      scrollAnchor.current = null;
+      return;
+    }
+    if (detail?.session.id === sessionId && initialScrollSession.current !== sessionId) {
+      body.scrollTop = body.scrollHeight;
+      initialScrollSession.current = sessionId ?? null;
+    }
+  }, [detail, olderMessages, sessionId]);
+
   const activeSession = detail?.session ?? session;
   if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
+  const blocks = buildTranscriptBlocks(mergeTranscriptMessages(olderMessages, detail.messages));
   return <div className="agent-window">
     <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
-    <div className="conversation-body">{detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}{detail.messages.filter(message => message.text).map(message => <article className={`message ${message.role === 'user' ? 'from-user' : ''}`} key={message.id}><div className="message-avatar">{message.role === 'user' ? 'Y' : 'O'}</div><div><h3>{message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{message.text}</p></div></article>)}</div>
+    <div className="conversation-body" ref={bodyRef} onScroll={event => {
+      const body = event.currentTarget;
+      if (initialScrollSession.current === sessionId && body.scrollHeight > body.clientHeight + 70 && body.scrollTop < 70) {
+        void loadOlderMessages();
+      }
+    }}>
+      {(historyCursor || historyLoading) && <div className="history-loader"><button type="button" onClick={() => void loadOlderMessages()} disabled={historyLoading}>{historyLoading ? 'Loading older messages…' : 'Load older messages'}</button>{historyError && <span role="alert">{historyError}</span>}</div>}
+      {detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}
+      {blocks.map(block => block.kind === 'message'
+        ? <article className={`message ${block.message.role === 'user' ? 'from-user' : ''}`} key={block.message.id}>
+          <div className="message-avatar">{block.message.role === 'user' ? 'Y' : 'O'}</div>
+          <div className="message-content"><h3>{block.message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{block.message.text}</p></div>
+        </article>
+        : <article className="message tool-group-message" key={`tools:${block.tools[0]?.key}`}>
+          <div className="message-avatar">O</div>
+          <div className="message-content">
+            {block.tools.length === 1
+              ? <ToolCallView tool={block.tools[0]!.tool} />
+              : <ToolCallGroup tools={block.tools} />}
+          </div>
+        </article>)}
+    </div>
     <SessionComposer session={detail.session} />
   </div>;
+}
+
+export function ToolCallView({ tool }: { tool: ToolInvocation }) {
+  return <details className="tool-call">
+    <summary><Icon name="terminal" /><strong>{tool.name}</strong><span className={`tool-call-status ${tool.status}`}>{tool.status}</span></summary>
+    <div className="tool-call-body">
+      {tool.input && <><span>INPUT</span><pre>{tool.input}</pre></>}
+      {tool.output && <><span>OUTPUT</span><pre>{tool.output}</pre></>}
+    </div>
+  </details>;
+}
+
+export function ToolCallGroup({ tools }: { tools: Array<{ key: string; tool: ToolInvocation }> }) {
+  return <details className="tool-call-group">
+    <summary><Icon name="terminal" /><strong>{tools.length} consecutive tool calls</strong><span>{tools.at(-1)?.tool.status}</span></summary>
+    <div className="tool-call-group-body">
+      {tools.map(({ key, tool }) => <ToolCallContent key={key} tool={tool} />)}
+    </div>
+  </details>;
+}
+
+function ToolCallContent({ tool }: { tool: ToolInvocation }) {
+  return <details className="tool-call-content">
+    <summary><strong>{tool.name}</strong><span className={`tool-call-status ${tool.status}`}>{tool.status}</span></summary>
+    <div className="tool-call-body">
+      {tool.input && <><span>INPUT</span><pre>{tool.input}</pre></>}
+      {tool.output && <><span>OUTPUT</span><pre>{tool.output}</pre></>}
+    </div>
+  </details>;
 }
 
 function RequestAction({ request, sessionId }: { request: InputRequest; sessionId: string }) {

@@ -48,9 +48,12 @@ The browser matches OpenCode sessions to a workspace by working directory. Sessi
 
 The local session API uses these actions:
 
+- `GET /sessions/{sessionId}/messages?cursor=...` loads an older page of transcript messages. The session WebSocket snapshot contains only the newest page and its opaque older-message cursor; the browser requests more history when the operator scrolls back.
 - `POST /sessions/{sessionId}/prompt` with `{"text":"..."}` continues that existing session.
 - `POST /sessions/{sessionId}/interrupt` interrupts an active run.
 - `POST /sessions/{sessionId}/permission/{requestId}/reply` with `{"reply":"once"}`, `{"reply":"always"}`, or `{"reply":"reject"}` answers a permission request.
 - `POST /sessions/{sessionId}/question/{requestId}/reply` with `{"answer":{"fieldKey":"value"}}` submits a form. Multiselect fields use arrays of strings. Devkit Remote translates this to the OpenCode service version discovered on the host.
+
+The transcript renders tool calls collapsed by default; expanding one shows its recorded input and available output. Consecutive tool calls share one collapsed disclosure.
 
 The browser terminal connects to `/remote/v1/terminal?cwd=/absolute/checkout` using the `devkit.remote.v1` WebSocket subprotocol. It first sends `{"type":"attach"}` to start a shell or `{"type":"attach","id":"..."}` to reattach, then sends `input` and `resize` frames. The host retains up to 256 KiB of recent output, allows up to eight live shells, and expires a disconnected shell after ten minutes. Terminal sessions do not survive a host restart.
