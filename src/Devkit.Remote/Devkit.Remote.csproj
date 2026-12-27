@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Devkit.Cli.Tests" />
+    <InternalsVisibleTo Include="Devkit.Remote.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="PtySharp" Version="1.1.0" />

@@ -3,7 +3,7 @@ using Devkit.Remote;
 using PtySharp;
 using PtySharp.Linux;
 
-namespace Devkit.Cli.Tests;
+namespace Devkit.Remote.Tests;
 
 public sealed class RemotePtyTests
 {

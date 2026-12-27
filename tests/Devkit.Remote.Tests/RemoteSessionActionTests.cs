@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Devkit.Remote;
 
-namespace Devkit.Cli.Tests;
+namespace Devkit.Remote.Tests;
 
 public sealed class RemoteSessionActionTests
 {

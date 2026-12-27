@@ -1,6 +1,6 @@
 using Devkit.Remote;
 
-namespace Devkit.Cli.Tests;
+namespace Devkit.Remote.Tests;
 
 public sealed class RemoteProjectEndpointTests
 {

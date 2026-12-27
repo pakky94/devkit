@@ -19,7 +19,7 @@ Devkit separates the toolkit clone, installed agent guidance, and project-owned 
 
 ## CLI verification
 
-The [root solution](../../Devkit.slnx) includes the CLI, launcher, remote companion host, and [CLI tests](../../tests/Devkit.Cli.Tests/). The tests stage the built CLI and toolkit in the same relative layout as a published checkout and invoke it in temporary directories. See [the CLI testing decision](../decisions/test-cli-through-commands.md) and [build and test commands](../../README.md#build-and-test).
+The [root solution](../../Devkit.slnx) includes the CLI, launcher, remote companion host, [CLI tests](../../tests/Devkit.Cli.Tests/), and [remote host tests](../../tests/Devkit.Remote.Tests/). CLI tests stage the built CLI and toolkit in the same relative layout as a published checkout and invoke it in temporary directories; remote tests reference the remote host directly. See [the CLI testing decision](../decisions/test-cli-through-commands.md) and [build and test commands](../../README.md#build-and-test).
 
 ## Project knowledge
 

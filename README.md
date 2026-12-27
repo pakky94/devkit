@@ -271,6 +271,7 @@ The CLI tests run Devkit in temporary directories with an isolated OpenCode conf
 - `src/Devkit.Cli/`: .NET CLI and interactive setup.
 - `src/Devkit.Launcher/`: optional global tool that forwards commands to the local clone.
 - `tests/Devkit.Cli.Tests/`: xUnit tests for CLI behavior.
+- `tests/Devkit.Remote.Tests/`: focused tests for the remote host, OpenCode adapter, and terminal.
 - `toolkit/skills/`: reusable Agent Skills.
 - `toolkit/agents/`: dedicated agent definitions.
 - `toolkit/templates/`: Markdown scaffolded by `devkit init`.
