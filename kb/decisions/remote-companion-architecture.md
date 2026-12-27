@@ -1,6 +1,6 @@
 # Keep the remote companion in Devkit with its own protocol
 
-**Status:** Accepted for the first release. Implementation is pending.
+**Status:** Accepted for the first release. A read-only session prototype is implemented.
 
 ## Context
 

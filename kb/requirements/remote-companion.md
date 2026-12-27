@@ -6,6 +6,8 @@ The first release runs on a Linux host for one trusted operator. The operator ca
 
 The browser shows pending permission requests and questions and lets the operator answer them. If a request has already been resolved in the TUI or on another device, the browser reconciles its state with the harness and does not apply the answer again.
 
+When run as the user who owns the managed OpenCode service, the companion discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings.
+
 ## Recover after losing the connection
 
 A browser disconnect does not cancel an agent run. On reconnect, the browser recovers the current conversation, run status, and requests for input before offering actions on that state. It distinguishes a disconnected browser from a run that ended or was interrupted on the host. A prompt or approval with an unconfirmed outcome is never silently sent again.
