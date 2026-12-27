@@ -8,6 +8,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [OpenCode agent installation](requirements/agent-installation.md) | Global installs and updates, including whether they can remove or replace a project copy. |
 | [MCP integrations](requirements/mcp-integrations.md) | Opt-in harness-aware project setup and OfficeIMO document access. |
 | [Jira MCP](requirements/jira-mcp.md) | Bundled, read-only Jira access, checkout approvals, and browser setup. |
+| [Remote coding companion](requirements/remote-companion.md) | First-release scope for continuing OpenCode sessions and terminals from a browser. |
 | [Project bundles](requirements/project-bundles.md) | How projects opt into a group of assets and how installed files are updated. |
 | [Project feature management](requirements/project-feature-management.md) | How scripts discover, inspect, and remove project features. |
 | [Harness selection](requirements/harness-selection.md) | Per-project harness selection in init, feature availability, and retained setup after deselection. |
@@ -19,6 +20,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Curate Devkit's MCP integrations](decisions/curate-mcp-integrations.md) | Why Devkit ships named integrations and gives project configuration precedence. |
 | [Evaluate Jint for code-mode MCP](decisions/code-mode-mcp.md) | Why the first code-mode spike uses Jint and what must be evaluated before production use. |
 | [Require checkout approval for Jira connections](decisions/approve-jira-connections-per-checkout.md) | Why Jira connections are saved once but approved separately for each checkout. |
+| [Remote companion architecture](decisions/remote-companion-architecture.md) | Why the companion stays in Devkit and uses a separate host, browser client, and protocol. |
 | [Test CLI behavior through commands](decisions/test-cli-through-commands.md) | How tests exercise Devkit and when to introduce injectable dependencies. |
 
 For commands and usage, see the [Devkit README](../README.md).

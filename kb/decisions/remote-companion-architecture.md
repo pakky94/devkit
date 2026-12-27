@@ -1,0 +1,31 @@
+# Keep the remote companion in Devkit with its own protocol
+
+**Status:** Accepted for the first release. Implementation is pending.
+
+## Context
+
+The remote companion’s first job is to continue a native OpenCode session across devices and recover reliably after a connection drops. It should later support other coding harnesses and access outside a private network without making browser clients depend on OpenCode’s API.
+
+## Decision
+
+- Keep the server and browser client in this repository as distinct components. The host server is an opt-in .NET executable; the browser client uses React, Vite, and xterm.js. They can be served from one origin initially.
+- Use HTTPS for browser sign-in, device management, and serving the browser app. Exchange chat and terminal messages through our own versioned application protocol over WebSockets. Session IDs, pending requests, and recovery state belong to the application protocol rather than to a socket. Keep terminal buffering bounded so bursts of output do not delay chat or approvals.
+- Put OpenCode API calls behind a server-side adapter. The adapter connects to the OpenCode V2 service used by the TUI and translates between that service and our protocol. OpenCode owns its sessions and conversation history. The browser speaks only the companion protocol and does not receive OpenCode credentials.
+- Keep terminal transport independent of the harness model. The protocol carries terminal operations and data; xterm.js renders them. A server-side terminal backend supplies the actual shell and its lifetime.
+- Keep host identity independent of its network address. Start on a local or private network. A later outbound HTTPS/WebSocket tunnel can carry the same protocol without requiring an inbound port on the host. A relay that terminates TLS can read application traffic, so its trust model is a separate decision.
+
+## Alternatives and consequences
+
+- **A separate repository:** It would give the companion an independent home immediately. Keeping v1 together makes it easier to evolve the companion alongside Devkit without coupling their runtime lifecycle or requiring the server for CLI use.
+- **Expose the OpenCode API to the browser:** It would reduce the initial translation work but couple browser clients to OpenCode’s release cycle and session model. The adapter adds work now and keeps that dependency on the host.
+- **Use plain HTTPS and polling:** Simple to deploy, but repeated requests add latency to live chat and are a poor fit for interactive terminal traffic.
+- **Use server-sent events for chat and WebSockets for terminals:** Server-sent events suit one-way text updates and reconnect automatically, but the server still needs application-level recovery. WebSockets give chat and terminals one bidirectional transport.
+- **Use WebRTC data channels:** The initial choice supported direct connections where networks allow them, with TURN as a relay fallback. For v1, authenticated signaling and connection negotiation add deployment and interoperability work without solving session recovery. Revisit WebRTC if direct connectivity or keeping application traffic unreadable to a hosted relay becomes a requirement.
+
+## First technical milestone
+
+Connect from a real phone browser to the Linux .NET host, attach to a turn started in the native OpenCode TUI, and recover the same session and approval state after the phone sleeps or loses its connection. Verify that a noisy terminal does not stall chat or approval handling and that the browser can reattach without replaying terminal input.
+
+The PTY backend is an open implementation choice. Validate reconnection on Linux and real phone browsers. If terminal output still delays chat or approvals with bounded buffering, test a separate terminal socket. Public connectivity is a later decision.
+
+See the [remote companion requirements](../requirements/remote-companion.md) for first-release behavior.
