@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ToolCallGroup, ToolCallView } from '../src/SessionConversation';
+import { CompactionSummary, ToolCallGroup, ToolCallView } from '../src/SessionConversation';
 import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from '../src/transcript';
 import type { ChatMessage, ToolInvocation } from '../src/types';
 
@@ -66,5 +66,19 @@ describe('tool call rendering', () => {
     expect(markup).toContain('2 consecutive tool calls');
     expect((markup.match(/class="tool-call-content"/g) ?? [])).toHaveLength(2);
     expect(markup).not.toContain('<details class="tool-call-content" open');
+  });
+});
+
+describe('compaction summary rendering', () => {
+  it('keeps compaction summaries collapsed by default', () => {
+    const message = { id: 'compact-1', role: 'assistant' as const, text: 'Earlier work and decisions.', kind: 'compaction' as const };
+    const blocks = buildTranscriptBlocks([message]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.kind).toBe('message');
+
+    const markup = renderToStaticMarkup(<CompactionSummary text={message.text} />);
+    expect(markup).toContain('<details class="compaction-summary">');
+    expect(markup).not.toContain('<details class="compaction-summary" open');
+    expect(markup).toContain('Earlier work and decisions.');
   });
 });

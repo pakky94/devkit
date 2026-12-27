@@ -35,6 +35,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   tools?: ToolInvocation[];
+  kind?: 'compaction';
 }
 
 export interface ToolInvocation {

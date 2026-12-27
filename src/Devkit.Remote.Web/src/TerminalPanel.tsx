@@ -14,6 +14,7 @@ type Props = {
 
 export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShellId, onClose }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const terminalRef = useRef<Terminal | null>(null);
   const [status, setStatus] = useState('Connecting…');
 
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
     terminal.loadAddon(fit);
     if (!hostRef.current) return;
     terminal.open(hostRef.current);
+    terminalRef.current = terminal;
     const fitTerminal = () => {
       try { fit.fit(); } catch {}
     };
@@ -66,7 +68,7 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
       socketRef.current = socket;
       socket.onopen = () => {
         if (!active || socket !== socketRef.current) return;
-        setStatus('Connected');
+        setStatus('Attaching…');
         socket.send(JSON.stringify({ type: 'attach', ...(shellId ? { id: shellId } : {}) }));
         fitTerminal();
         socket.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
@@ -79,8 +81,14 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
             shellId = frame.id;
             onShellId?.(frame.id);
           }
+          if (frame.type === 'attached') {
+            setStatus('Connected');
+            terminal.focus();
+          }
           if (frame.type === 'output' || frame.type === 'data' || frame.type === 'terminal') {
-            terminal.write(frame.data ?? frame.text ?? '');
+            const output = frame.data ?? frame.text ?? '';
+            fitTerminal();
+            terminal.write(output, () => terminal.refresh(0, terminal.rows - 1));
           }
           if (frame.type === 'error') {
             setStatus(frame.message || 'Terminal error');
@@ -128,6 +136,7 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
       }
       socketRef.current = null;
       terminal.dispose();
+      if (terminalRef.current === terminal) terminalRef.current = null;
     };
   }, [cwd]);
 
@@ -142,7 +151,7 @@ export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShe
         </div>
         <button className="terminal-close" onClick={onClose} aria-label="Close terminal">×</button>
       </header>
-      <div className="terminal-surface" ref={hostRef} />
+      <div className="terminal-surface" ref={hostRef} onClick={() => terminalRef.current?.focus()} />
       <p className="terminal-note">{status === 'Connected' ? 'Connected to the host terminal.' : 'Terminal input is unavailable until the host connection is established.'}</p>
     </section>
   );

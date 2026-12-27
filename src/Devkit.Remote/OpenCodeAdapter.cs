@@ -110,7 +110,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 .Select(part => MapTool(part))
                 .ToArray()),
         "compaction" when !string.IsNullOrWhiteSpace(message.Summary) =>
-            new(message.Id, "assistant", $"Compaction summary\n\n{message.Summary}"),
+            new(message.Id, "assistant", message.Summary!, Kind: "compaction"),
         _ => null
     };
 
@@ -181,7 +181,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
 
 internal sealed record SessionEntry(string Id, string Title, string Directory, string Status);
 internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
-internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null);
+internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null);
 internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
 internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);
 internal sealed record QuestionOption(string Value, string Label, string? Description);

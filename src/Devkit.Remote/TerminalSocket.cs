@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -39,6 +40,26 @@ internal static class TerminalSocket
     {
         foreach (var shell in Shells.Values)
             shell.Dispose();
+    }
+
+    internal static string ResolveShellExecutable(string? configuredShell)
+    {
+        if (OperatingSystem.IsLinux() && !string.IsNullOrWhiteSpace(configuredShell))
+        {
+            var path = configuredShell.Trim();
+            if (Path.IsPathFullyQualified(path) && File.Exists(path))
+            {
+                try
+                {
+                    var mode = File.GetUnixFileMode(path);
+                    if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+                        return path;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        return "/bin/bash";
     }
 
     internal static async Task RunAsync(HttpContext context, IHostApplicationLifetime host)
@@ -223,10 +244,25 @@ internal static class TerminalSocket
         internal static async Task<Shell> CreateAsync(string cwd, Action<Shell> onExit, CancellationToken token)
         {
             PtyNativeLibraryResolver.EnsureInitialized();
+            var shell = ResolveShellExecutable(Environment.GetEnvironmentVariable("SHELL"));
             var pty = new PtySession<LinuxPtySyscalls>(
-                "/bin/bash", ["--noprofile", "--norc", "-i"], cwd,
-                new Dictionary<string, string> { ["TERM"] = "xterm-256color" });
+                shell, ["-i"], cwd, CreateShellEnvironment(shell));
             return new Shell(cwd, pty, onExit);
+        }
+
+        private static Dictionary<string, string> CreateShellEnvironment(string shell)
+        {
+            var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+                if (entry.Key is string key && entry.Value is string value)
+                    environment[key] = value;
+
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrWhiteSpace(environment.GetValueOrDefault("HOME")) && !string.IsNullOrWhiteSpace(home))
+                environment["HOME"] = home;
+            environment["SHELL"] = shell;
+            environment["TERM"] = "xterm-256color";
+            return environment;
         }
 
         internal bool TryAttach(out string snapshot)

@@ -14,9 +14,10 @@ public sealed class RemoteSessionHistoryTests
 
         var snapshot = await adapter.ReadAsync("ses_history", TestContext.Current.CancellationToken);
 
-        Assert.Equal(["Compaction summary\n\nEarlier work and decisions.", "", "Latest user turn"], snapshot.Selected!.Messages.Select(message => message.Text));
+        Assert.Equal(["Earlier work and decisions.", "", "Latest user turn"], snapshot.Selected!.Messages.Select(message => message.Text));
         Assert.Equal("older-page", snapshot.Selected.OlderCursor);
         Assert.Equal(["assistant", "assistant", "user"], snapshot.Selected.Messages.Select(message => message.Role));
+        Assert.Equal("compaction", snapshot.Selected.Messages[0].Kind);
         var tool = Assert.Single(snapshot.Selected.Messages[1].Tools!);
         Assert.Equal("bash", tool.Name);
         Assert.Equal("completed", tool.Status);

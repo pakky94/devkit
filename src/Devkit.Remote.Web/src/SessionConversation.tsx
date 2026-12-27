@@ -4,6 +4,8 @@ import { Icon } from './components/Icon';
 import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, ToolInvocation } from './types';
 import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from './transcript';
 
+const LATEST_MESSAGE_SCROLL_TOLERANCE = 8;
+
 type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string };
 export function AgentWindow({ session, sessionId, error }: AgentProps) {
   const [detail, setDetail] = useState<SessionDetails | null>(null);
@@ -14,6 +16,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
   const [historyError, setHistoryError] = useState('');
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const initialScrollSession = useRef<string | null>(null);
+  const shouldFollowBottom = useRef(true);
   const historyInitialized = useRef(false);
   const historyHasLoadedOlder = useRef(false);
   const loadingOlder = useRef(false);
@@ -28,6 +31,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
     historyHasLoadedOlder.current = false;
     loadingOlder.current = false;
     initialScrollSession.current = null;
+    shouldFollowBottom.current = true;
     scrollAnchor.current = null;
   }, [sessionId]);
 
@@ -110,7 +114,10 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
     if (detail?.session.id === sessionId && initialScrollSession.current !== sessionId) {
       body.scrollTop = body.scrollHeight;
       initialScrollSession.current = sessionId ?? null;
+      shouldFollowBottom.current = true;
+      return;
     }
+    if (shouldFollowBottom.current) body.scrollTop = body.scrollHeight;
   }, [detail, olderMessages, sessionId]);
 
   const activeSession = detail?.session ?? session;
@@ -120,6 +127,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
     <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
     <div className="conversation-body" ref={bodyRef} onScroll={event => {
       const body = event.currentTarget;
+      shouldFollowBottom.current = body.scrollHeight - body.clientHeight - body.scrollTop <= LATEST_MESSAGE_SCROLL_TOLERANCE;
       if (initialScrollSession.current === sessionId && body.scrollHeight > body.clientHeight + 70 && body.scrollTop < 70) {
         void loadOlderMessages();
       }
@@ -129,7 +137,11 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
       {blocks.map(block => block.kind === 'message'
         ? <article className={`message ${block.message.role === 'user' ? 'from-user' : ''}`} key={block.message.id}>
           <div className="message-avatar">{block.message.role === 'user' ? 'Y' : 'O'}</div>
-          <div className="message-content"><h3>{block.message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{block.message.text}</p></div>
+          <div className="message-content"><h3>{block.message.role === 'user' ? 'You' : 'OpenCode'}</h3>
+            {block.message.kind === 'compaction'
+              ? <CompactionSummary text={block.message.text} />
+              : <p>{block.message.text}</p>}
+          </div>
         </article>
         : <article className="message tool-group-message" key={`tools:${block.tools[0]?.key}`}>
           <div className="message-avatar">O</div>
@@ -142,6 +154,13 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
     </div>
     <SessionComposer session={detail.session} />
   </div>;
+}
+
+export function CompactionSummary({ text }: { text: string }) {
+  return <details className="compaction-summary">
+    <summary>Compaction summary</summary>
+    <p>{text}</p>
+  </details>;
 }
 
 export function ToolCallView({ tool }: { tool: ToolInvocation }) {

@@ -59,4 +59,51 @@ describe('session transcript history', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('cursor=older-page');
   });
+
+  it('follows new messages only while the reader is at the bottom', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('fetch', vi.fn());
+    const session: SessionEntry = { id: 'ses_follow', title: 'Session', directory: '/repo', status: 'idle' };
+    const { container } = render(<AgentWindow session={session} sessionId={session.id} />);
+    const send = (text: string) => {
+      const current: SessionSnapshot = {
+        sessions: [session],
+        selectionUnavailable: false,
+        selected: {
+          session,
+          messages: [{ id: text, role: 'assistant', text }],
+          requests: [],
+          olderCursor: null,
+        },
+      };
+      act(() => MockWebSocket.instances[0]?.sendSnapshot(current));
+    };
+
+    send('First response');
+    const body = container.querySelector('.conversation-body');
+    expect(body).not.toBeNull();
+    let height = 1000;
+    let top = 1000;
+    Object.defineProperties(body!, {
+      scrollHeight: { configurable: true, get: () => height },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, get: () => top, set: value => { top = value; } },
+    });
+    expect(top).toBe(1000);
+    height = 1200;
+    send('Second response');
+    expect(top).toBe(1200);
+
+    top = 760;
+    fireEvent.scroll(body!);
+    height = 1400;
+    send('Third response');
+    expect(top).toBe(760);
+
+    top = 300;
+    fireEvent.scroll(body!);
+    height = 1600;
+    send('Fourth response');
+    expect(top).toBe(300);
+  });
 });

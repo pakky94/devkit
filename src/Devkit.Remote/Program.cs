@@ -56,8 +56,7 @@ builder.Services.AddSingleton(new WorkspaceCatalog(statePath));
 var app = builder.Build();
 app.Use(async (context, next) =>
 {
-    context.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    context.Response.Headers.ContentSecurityPolicy = BrowserSecurityHeaders.ContentSecurityPolicy;
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers.CacheControl = "no-store";
     await next(context);

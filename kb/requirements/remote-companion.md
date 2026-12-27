@@ -2,7 +2,7 @@
 
 ## Use Devkit Remote as an OpenCode workspace
 
-The browser is a usable workspace for the host operator, not only a read-only session viewer. Its responsive interface presents projects, worktrees, sessions, and terminal access with clear connection and run state. The first supported harness is OpenCode.
+The browser is a usable workspace for the host operator, not only a read-only session viewer. Its responsive interface presents projects, worktrees, sessions, and terminal access with clear connection and run state. On desktop, the active session or terminal workspace uses the available page width instead of the narrower content-card width used by overview pages. The first supported harness is OpenCode.
 
 The operator can browse existing host directories, create a project directory, and create a Git worktree from a project repository. Selecting a project or worktree gives access to its OpenCode sessions and an interactive shell in that checkout. Creating a project directory does not silently initialize or modify a Git repository.
 
@@ -24,7 +24,11 @@ The first release runs on a Linux host for one local operator. The service liste
 
 The browser shows pending permission requests and questions and lets the operator answer them. It can submit a prompt to continue a selected session and interrupt an active run. If a request has already been resolved in the TUI or on another device, the browser reconciles its state with the harness and does not apply the answer again; an unconfirmed action is not automatically repeated.
 
-The transcript initially loads the newest page of messages and requests older pages only when the operator scrolls to the top or chooses **Load older messages**. Loading older history preserves the visible scroll position. Assistant tool calls are shown inline in collapsed-by-default details with their status, input, and available text output. Consecutive tool calls are grouped into a single collapsed disclosure until a user or assistant text message separates them.
+The transcript initially loads the newest page of messages and requests older pages only when the operator scrolls to the top or chooses **Load older messages**. Loading older history preserves the visible scroll position. User messages are right-aligned; assistant messages, tool calls, compaction summaries, and requests remain left-aligned. While the operator is at the latest message, new transcript content scrolls into view automatically. If the operator scrolls back into history, new content must not move their position; automatic following resumes only after they return to the latest message.
+
+Assistant tool calls are shown inline in collapsed-by-default details with their status, input, and available text output. Consecutive tool calls are grouped into a single collapsed disclosure until a user or assistant text message separates them; each call inside the group is also collapsed by default. Compaction summaries are also collapsed by default and can be expanded to read the summary.
+
+**Scenario:** Given the operator is at the latest message, when a new message arrives, the transcript follows it. Given the operator has scrolled into earlier history, when a new message arrives, their scroll position stays put. See the [transcript behavior tests](../../src/Devkit.Remote.Web/tests/sessionConversation.test.tsx) for verification.
 
 When run as the user who owns the managed OpenCode service, the companion discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings.
 
@@ -36,7 +40,7 @@ A browser disconnect does not cancel an agent run. On reconnect, the browser rec
 
 ## Reattach to an interactive shell
 
-The operator can open a shell in the active session’s checkout, type commands, and resize the terminal. The shell is separate from the agent’s tool output. If the browser disconnects while the shell is still running, the operator can reattach to that same shell and recover its current display and available scrollback without replaying prior input. Shell survival across a host or process restart is outside the first release.
+The operator can open the host user's configured interactive shell in the active session’s checkout, type commands, and resize the terminal. The shell uses the configured executable, interactive startup files, and host environment (including the home directory and user tool configuration paths), and is separate from the agent’s tool output. If the browser disconnects while the shell is still running, the operator can reattach to that same shell and recover its current display and available scrollback without replaying prior input. Shell survival across a host or process restart is outside the first release.
 
 ## Keep the first release local-only
 
