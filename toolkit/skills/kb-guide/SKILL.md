@@ -23,4 +23,4 @@ description: Consult and maintain project requirements, architecture, and decisi
 
 Use the project's existing layout and link to canonical docs rather than copying them. Keep the index short, with descriptive links to durable topics. Split a page when sections answer different questions or change independently; keep rules, exceptions, and verification together.
 
-Before finishing a change, update existing canonical pages when durable requirements or architecture actually changed. Preserve the rationale for significant choices; leave routine task history in issues and PRs. Verify changed links and report any KB edits or unresolved knowledge gaps.
+Before finishing a change, update existing canonical pages when durable requirements or architecture actually changed. Preserve the rationale for significant choices; leave routine task history in issues and PRs. When KB links change, run `devkit kb validate` if available; otherwise verify the changed links directly. Report any KB edits or unresolved knowledge gaps.

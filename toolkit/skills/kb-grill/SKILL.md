@@ -26,6 +26,6 @@ When the scoped behavior is clear, or the user wants to stop, summarize the agre
 
 After confirmation, update the existing canonical requirement page or add a topic page and link it from the index. Use the project's existing layout. Put definitions where the project already keeps its vocabulary, or define them alongside the relevant rule. Record rationale separately when a durable choice involved meaningful alternatives whose trade-offs a future reader would need. Describe current architecture only when verified; a planned change does not belong there as current behavior.
 
-Check changed links and compare the written rules with the confirmed summary. Report the pages updated and any decisions still open.
+When KB links change, run `devkit kb validate` if available; otherwise verify the changed links directly. Compare the written rules with the confirmed summary. Report the pages updated and any decisions still open.
 
 Interview approach inspired by Matt Pocock's [grill-with-docs](https://github.com/mattpocock/skills/blob/main/docs/engineering/grill-with-docs.md).

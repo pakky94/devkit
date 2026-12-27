@@ -41,6 +41,25 @@ internal static class ProjectFiles
         return File.Exists(setting) ? ResolveKbPath(root, File.ReadAllText(setting).TrimEnd('\r', '\n')) : null;
     }
 
+    internal static IEnumerable<string> EnumerateKbMarkdown(string root)
+    {
+        var relativeKb = ConfiguredKbPath(root) ?? ResolveKbPath(root, "kb");
+        var kb = Path.Combine(root, relativeKb);
+        if (!Directory.Exists(kb))
+            throw new IOException($"KB directory '{relativeKb}' not found. Run devkit init at the checkout root.");
+
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false
+        };
+        return Directory.EnumerateFiles(kb, "*", options).Where(IsMarkdown);
+    }
+
+    internal static bool IsMarkdown(string path) =>
+        Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase);
+
     internal static string ResolveKbPath(string root, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\r') || path.Contains('\n'))

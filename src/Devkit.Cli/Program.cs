@@ -29,6 +29,7 @@ try
         ["update", "--dry-run"] => ProjectSetup.Update(dryRun: true),
         ["kb", "path"] => PrintKbPath(),
         ["kb", "search", var query] when !string.IsNullOrWhiteSpace(query) => Search(query),
+        ["kb", "validate"] => KbLinkValidation.Run(),
         [] or ["--help"] or ["-h"] => Usage(Console.Out, 0),
         _ => Usage(Console.Error, 2)
     };
@@ -49,16 +50,8 @@ static int PrintKbPath()
 static int Search(string query)
 {
     var root = RequireGitRoot();
-    var relativeKb = ConfiguredKbPath(root) ?? ResolveKbPath(root, "kb");
-    var kb = Path.Combine(root, relativeKb);
-    if (!Directory.Exists(kb))
-        throw new IOException($"KB directory '{relativeKb}' not found. Run devkit init at the checkout root.");
-
-    var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-    foreach (var file in Directory.EnumerateFiles(kb, "*", options))
+    foreach (var file in EnumerateKbMarkdown(root))
     {
-        if (!Path.GetExtension(file).Equals(".md", StringComparison.OrdinalIgnoreCase))
-            continue;
         var lineNumber = 0;
         string? relativePath = null;
         foreach (var line in File.ReadLines(file))
@@ -78,6 +71,6 @@ static int Usage(TextWriter output, int exitCode)
 {
     output.WriteLine(ProjectSetup.Usage + "\n  " + ProjectSetup.ManagementUsage
         + "\n  " + GlobalAgents.InstallUsage + "\n  " + McpIntegrations.Usage
-        + "\n  devkit restore [--dry-run]\n  devkit update [--global] [--dry-run]\n  devkit doctor\n  devkit kb path\n  devkit kb search <query>");
+        + "\n  devkit restore [--dry-run]\n  devkit update [--global] [--dry-run]\n  devkit doctor\n  devkit kb path\n  devkit kb search <query>\n  devkit kb validate");
     return exitCode;
 }

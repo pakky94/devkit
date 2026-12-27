@@ -219,9 +219,12 @@ From anywhere inside the project:
 ```sh
 devkit kb path
 devkit kb search "retry policy"
+devkit kb validate
 ```
 
 Search is case-insensitive, reads Markdown directly, and prints project-relative paths and line numbers. No matches is a successful search with no output.
+
+Validation checks local links from KB Markdown to files and directories in the checkout, including GitHub-style heading anchors in Markdown targets. It skips external URLs without accessing the network. Broken links are reported with their source file and line, and the command exits nonzero if validation fails.
 
 ## Build and test
 
