@@ -209,7 +209,7 @@ a { color: inherit; text-decoration: none; }
 .history-loader span { color: #a24942; font-size: 9px; }
 .message-content { min-width: 0; flex: 1; }
 .message.from-user { flex-direction: row-reverse; }
-.message.from-user .message-content { max-width: min(80%, 760px); flex: 0 1 auto; text-align: right; }
+.message.from-user .message-content { max-width: min(80%, 760px); flex: 0 1 auto; padding: 9px 12px; border: 1px solid #e3e9e1; border-radius: 8px 8px 2px 8px; background: #f3f6f1; text-align: left; }
 .compaction-summary { margin-top: 5px; border: 1px solid #e3e8e1; border-radius: 5px; background: #fafbf9; }
 .compaction-summary > summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; color: #687568; cursor: pointer; list-style: none; font-size: 9px; }
 .compaction-summary > summary::-webkit-details-marker { display: none; }
