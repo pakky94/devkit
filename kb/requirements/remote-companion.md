@@ -6,6 +6,18 @@ The browser is a usable workspace for the host operator, not only a read-only se
 
 The operator can browse existing host directories, create a project directory, and create a Git worktree from a project repository. Selecting a project or worktree gives access to its OpenCode sessions and an interactive shell in that checkout. Creating a project directory does not silently initialize or modify a Git repository.
 
+## Organize projects, workspaces, and windows
+
+A **project** is a folder or Git repository the operator explicitly registers. Browsing a folder does not register it. The separate **New folder** action creates only a directory; registering that directory is a distinct action. Unregistering a project never deletes files.
+
+A project contains one **workspace** for its registered path and one for each Git worktree linked to that repository. A workspace is identified by its working-directory path; the same path appears only once under a project. Existing worktrees are discovered from Git. Creating a worktree creates and opens its workspace without automatically starting an agent or terminal.
+
+A workspace contains **windows** represented as tabs: existing OpenCode sessions whose working directory matches the workspace path, and interactive terminals opened there. The operator can keep multiple tabs and arrange them in split panes. A session with no registered matching workspace remains available under **Unassigned**, where the operator can register its directory as a project.
+
+The host persists each workspace's open tab references, tab order, active tab, and split-pane layout across browser restarts and serves the same saved layout to another browser on that host. Persisted terminal tabs reattach when their shell still exists; terminal processes do not survive a host restart.
+
+**Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. A session in one worktree appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its saved session/terminal tabs and pane layout.
+
 ## Continue an existing OpenCode session
 
 The first release runs on a Linux host for one local operator. The service listens only on loopback and the operator uses a browser on the same host to find an existing OpenCode V2 session, including one started in the native TUI with a turn still running. The browser shows the same conversation, working directory, and run status. The operator can continue or interrupt the session without importing it, duplicating it, or changing its harness configuration.

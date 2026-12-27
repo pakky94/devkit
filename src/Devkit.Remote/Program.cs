@@ -14,6 +14,14 @@ var webRoot = configuredWebRoot is not null
     : webRootCandidates.FirstOrDefault(Directory.Exists) ?? webRootCandidates[0];
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, WebRootPath = webRoot });
 var port = builder.Configuration.GetValue("DEVKIT_REMOTE_PORT", 5074);
+var statePath = builder.Configuration["DEVKIT_REMOTE_STATE_PATH"];
+if (string.IsNullOrWhiteSpace(statePath))
+{
+    var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    if (string.IsNullOrWhiteSpace(localData))
+        localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+    statePath = Path.Combine(localData, "DevkitRemote", "workspace-state.json");
+}
 Uri openCodeUrl;
 string? openCodePassword;
 try
@@ -43,6 +51,7 @@ builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
     }
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
+builder.Services.AddSingleton(new WorkspaceCatalog(statePath));
 
 var app = builder.Build();
 app.Use(async (context, next) =>
@@ -62,6 +71,7 @@ app.UseWebSockets(new WebSocketOptions
 });
 app.MapGet("/remote/v1/sessions", SessionSocket.RunAsync);
 app.MapProjectEndpoints();
+app.MapWorkspaceEndpoints();
 app.MapSessionActionEndpoints();
 app.MapTerminalSocket();
 

@@ -1,0 +1,170 @@
+namespace Devkit.Remote;
+
+internal static class WorkspaceEndpoints
+{
+    internal static void MapWorkspaceEndpoints(this WebApplication app)
+    {
+        var api = app.MapGroup("/remote/v1").AddEndpointFilter(async (context, next) =>
+        {
+            if (!BrowserOrigin.IsSameOriginMutation(context.HttpContext.Request))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return await next(context);
+        });
+
+        api.MapGet("/registered-projects", GetProjectsAsync);
+        api.MapPost("/registered-projects", RegisterProjectAsync);
+        api.MapDelete("/registered-projects", UnregisterProject);
+        api.MapGet("/workspace-layout", GetLayoutAsync);
+        api.MapPut("/workspace-layout", SaveLayoutAsync);
+    }
+
+    private static async Task<IResult> GetProjectsAsync(WorkspaceCatalog catalog, CancellationToken token)
+    {
+        var projects = new List<ProjectTreeItem>();
+        foreach (var project in catalog.Projects)
+        {
+            if (!Directory.Exists(project.Path)) continue;
+            if (!ProjectEndpoints.IsGitRepository(project.Path))
+            {
+                projects.Add(new ProjectTreeItem(project.Name, project.Path, false,
+                    [new WorkspaceTreeItem(project.Path, project.Name, null, true)]));
+                continue;
+            }
+
+            var worktrees = await ProjectEndpoints.ListWorktreesAsync(project.Path, token);
+            if (worktrees.Error is not null) return worktrees.Error;
+            var paths = worktrees.Items
+                .Where(worktree => Directory.Exists(worktree.Path))
+                .Select(worktree => new WorkspaceTreeItem(
+                    worktree.Path,
+                    worktree.Path == project.Path ? project.Name : Path.GetFileName(worktree.Path),
+                    worktree.Branch?.StartsWith("refs/heads/", StringComparison.Ordinal) == true
+                        ? worktree.Branch["refs/heads/".Length..]
+                        : worktree.Branch,
+                    worktree.Path == project.Path))
+                .OrderByDescending(workspace => workspace.IsMain)
+                .ThenBy(workspace => workspace.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            projects.Add(new ProjectTreeItem(project.Name, project.Path, true, paths));
+        }
+
+        return Results.Ok(projects.OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static async Task<IResult> RegisterProjectAsync(RegisterProjectRequest request, WorkspaceCatalog catalog, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(request.Path))
+            return Results.BadRequest(new { error = "A project directory path is required." });
+
+        string path;
+        try { path = Path.GetFullPath(request.Path); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return Results.BadRequest(new { error = "Invalid project directory path." }); }
+
+        if (!Directory.Exists(path))
+            return Results.NotFound(new { error = "Project directory does not exist." });
+        path = await ProjectEndpoints.GitRootAsync(path, token) ?? path;
+        if (!catalog.RegisterProject(path))
+            return Results.Conflict(new { error = "This project is already registered." });
+        return Results.Created("/remote/v1/registered-projects", new RegisteredProject(Path.GetFileName(path), path));
+    }
+
+    private static IResult UnregisterProject(string? path, WorkspaceCatalog catalog)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return Results.BadRequest(new { error = "A registered project path is required." });
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return Results.BadRequest(new { error = "Invalid project directory path." }); }
+        return catalog.UnregisterProject(full) ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IResult> GetLayoutAsync(string? workspacePath, WorkspaceCatalog catalog, CancellationToken token)
+    {
+        var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
+        return path.Error ?? Results.Ok(catalog.GetLayout(path.Path!));
+    }
+
+    private static async Task<IResult> SaveLayoutAsync(WorkspaceLayoutRequest request, WorkspaceCatalog catalog, CancellationToken token)
+    {
+        var path = await ResolveWorkspacePathAsync(request.WorkspacePath, catalog, token);
+        if (path.Error is not null) return path.Error;
+        if (!ValidLayout(request))
+            return Results.BadRequest(new { error = "Workspace layout is invalid." });
+
+        catalog.SaveLayout(path.Path!, new WorkspaceLayout(
+            request.Windows!, request.Panes!, request.ClosedSessionIds!, request.SplitDirection, request.SplitRatio));
+        return Results.NoContent();
+    }
+
+    private static async Task<(string? Path, IResult? Error)> ResolveWorkspacePathAsync(
+        string? input, WorkspaceCatalog catalog, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return (null, Results.BadRequest(new { error = "A workspace directory path is required." }));
+        string path;
+        try { path = Path.GetFullPath(input); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return (null, Results.BadRequest(new { error = "Invalid workspace directory path." })); }
+        if (!Directory.Exists(path))
+            return (null, Results.NotFound(new { error = "Workspace directory does not exist." }));
+
+        foreach (var project in catalog.Projects)
+        {
+            if (string.Equals(project.Path, path, StringComparison.Ordinal)) return (path, null);
+            if (!ProjectEndpoints.IsGitRepository(project.Path)) continue;
+            var worktrees = await ProjectEndpoints.ListWorktreesAsync(project.Path, token);
+            if (worktrees.Items.Any(worktree => string.Equals(worktree.Path, path, StringComparison.Ordinal)))
+                return (path, null);
+        }
+
+        return (null, Results.NotFound(new { error = "Workspace is not part of a registered project." }));
+    }
+
+    private static bool ValidLayout(WorkspaceLayoutRequest request)
+    {
+        if (request.Windows is null || request.Panes is null || request.ClosedSessionIds is null ||
+            request.Windows.Length > 64 || request.Panes.Length is < 1 or > 2 ||
+            request.ClosedSessionIds.Length > 200 ||
+            request.ClosedSessionIds.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 128) ||
+            request.ClosedSessionIds.Distinct(StringComparer.Ordinal).Count() != request.ClosedSessionIds.Length ||
+            request.SplitDirection is not (null or "horizontal" or "vertical") ||
+            !double.IsFinite(request.SplitRatio) || request.SplitRatio is < 0.1 or > 0.9 ||
+            (request.SplitDirection is null) != (request.Panes.Length == 1))
+            return false;
+
+        if (request.Windows.Any(window =>
+                string.IsNullOrWhiteSpace(window.Id) || window.Id.Length > 180 ||
+                window.Kind is not ("session" or "terminal") ||
+                window.Kind == "session" && string.IsNullOrWhiteSpace(window.SessionId) ||
+                window.Kind == "terminal" && window.SessionId is not null ||
+                window.ShellId?.Length > 128 ||
+                window.Title?.Length > 300) ||
+            request.Windows.Select(window => window.Id).Distinct(StringComparer.Ordinal).Count() != request.Windows.Length)
+            return false;
+
+        var windowIds = request.Windows.Select(window => window.Id).ToHashSet(StringComparer.Ordinal);
+        var assigned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pane in request.Panes)
+        {
+            if (string.IsNullOrWhiteSpace(pane.Id) || pane.Id.Length > 64 || pane.WindowIds is null ||
+                pane.WindowIds.Any(id => !windowIds.Contains(id) || !assigned.Add(id)) ||
+                pane.ActiveWindowId is not null && !pane.WindowIds.Contains(pane.ActiveWindowId))
+                return false;
+        }
+
+        return assigned.Count == windowIds.Count;
+    }
+
+    private sealed record ProjectTreeItem(string Name, string Path, bool IsGit, WorkspaceTreeItem[] Workspaces);
+    private sealed record WorkspaceTreeItem(string Path, string Name, string? Branch, bool IsMain);
+    internal sealed record RegisterProjectRequest(string? Path);
+    internal sealed record WorkspaceLayoutRequest(
+        string? WorkspacePath,
+        WorkspaceWindowReference[]? Windows,
+        WorkspacePaneLayout[]? Panes,
+        string[]? ClosedSessionIds,
+        string? SplitDirection,
+        double SplitRatio);
+}

@@ -42,9 +42,8 @@ internal static class ProjectEndpoints
         {
             var project = ResolveGitProject(projectPath);
             if (project.Error is not null) return project.Error;
-            var result = await RunGit(project.Path!, ["worktree", "list", "--porcelain"], token);
-            if (result.ExitCode != 0) return GitError(result);
-            return Results.Ok(ParseWorktrees(result.Output));
+            var worktrees = await ListWorktreesAsync(project.Path!, token);
+            return worktrees.Error is not null ? worktrees.Error : Results.Ok(worktrees.Items);
         });
 
         api.MapPost("/worktrees", async (CreateWorktree request, CancellationToken token) =>
@@ -90,6 +89,21 @@ internal static class ProjectEndpoints
             return worktrees;
     }
 
+    internal static async Task<(IReadOnlyList<WorktreeInfo> Items, IResult? Error)> ListWorktreesAsync(
+        string projectPath, CancellationToken token)
+    {
+        var result = await RunGit(projectPath, ["worktree", "list", "--porcelain"], token);
+        return result.ExitCode == 0
+            ? (ParseWorktrees(result.Output), null)
+            : ([], GitError(result));
+    }
+
+    internal static async Task<string?> GitRootAsync(string path, CancellationToken token)
+    {
+        var result = await RunGit(path, ["rev-parse", "--show-toplevel"], token);
+        return result.ExitCode == 0 ? Path.GetFullPath(result.Output.Trim()) : null;
+    }
+
     internal static IReadOnlyList<string> BuildWorktreeArguments(CreateWorktree request, string destination)
     {
         var args = new List<string> { "worktree", "add" };
@@ -118,7 +132,7 @@ internal static class ProjectEndpoints
         return (full, null);
     }
 
-    private static bool IsGitRepository(string path)
+    internal static bool IsGitRepository(string path)
     {
         try
         {

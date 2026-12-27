@@ -1,0 +1,46 @@
+using Devkit.Remote;
+
+namespace Devkit.Remote.Tests;
+
+public sealed class WorkspaceCatalogTests
+{
+    [Fact]
+    public void ProjectsAndLayoutsSurviveCatalogRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "devkit-remote-catalog-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var projectPath = Path.Combine(root, "sample");
+        Directory.CreateDirectory(projectPath);
+        var statePath = Path.Combine(root, "state", "workspace-state.json");
+        try
+        {
+            var catalog = new WorkspaceCatalog(statePath);
+            Assert.True(catalog.RegisterProject(projectPath));
+            Assert.False(catalog.RegisterProject(projectPath));
+            var layout = new WorkspaceLayout(
+                [new WorkspaceWindowReference("session:ses123", "session", "ses123", null, "Agent")],
+                [new WorkspacePaneLayout("pane-1", ["session:ses123"], "session:ses123")],
+                [],
+                null,
+                0.5);
+            catalog.SaveLayout(projectPath, layout);
+
+            var reopened = new WorkspaceCatalog(statePath);
+
+            Assert.Single(reopened.Projects);
+            Assert.Equal(projectPath, reopened.Projects[0].Path);
+            var restored = reopened.GetLayout(projectPath);
+            Assert.Equal(layout.SplitDirection, restored.SplitDirection);
+            Assert.Equal(layout.SplitRatio, restored.SplitRatio);
+            Assert.Equal(layout.Windows, restored.Windows);
+            Assert.Equal(layout.Panes[0].Id, restored.Panes[0].Id);
+            Assert.Equal(layout.Panes[0].WindowIds, restored.Panes[0].WindowIds);
+            Assert.True(reopened.UnregisterProject(projectPath));
+            Assert.True(Directory.Exists(projectPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+}

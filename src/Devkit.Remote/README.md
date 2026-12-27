@@ -17,7 +17,7 @@ Open `http://localhost:5074`. No browser sign-in is required. The host listens o
 
 Run the companion as the same OS user as your OpenCode V2 service, with `opencode` on `PATH`. At launch it reads the running service's loopback address and password through the OpenCode CLI. Restart the companion if the service address or password changes. The companion does not start, stop, or reconfigure OpenCode.
 
-For a standalone OpenCode instance, set `DEVKIT_REMOTE_OPENCODE_URL` to its loopback origin and provide its password through `DEVKIT_REMOTE_OPENCODE_PASSWORD`. These explicit settings bypass service discovery. `DEVKIT_REMOTE_PORT` changes the companion port, and `DEVKIT_REMOTE_WEB_ROOT` can point to a separately built client directory.
+For a standalone OpenCode instance, set `DEVKIT_REMOTE_OPENCODE_URL` to its loopback origin and provide its password through `DEVKIT_REMOTE_OPENCODE_PASSWORD`. These explicit settings bypass service discovery. `DEVKIT_REMOTE_PORT` changes the companion port, `DEVKIT_REMOTE_WEB_ROOT` can point to a separately built client directory, and `DEVKIT_REMOTE_STATE_PATH` overrides the host-side project and workspace-layout state file. By default, state is stored in the user's local application data directory under `DevkitRemote/workspace-state.json`.
 
 Do not expose the companion through a reverse proxy, tunnel, or network listener. Its APIs can control OpenCode sessions and launch shells with the host user's permissions. Same-origin request checks protect browser mutations and WebSocket connections, but are not authentication. Remote access is not supported until a separate authentication and transport-security design is adopted.
 
@@ -32,6 +32,16 @@ The same-origin `/remote/v1` API can browse directories and create project direc
 - `POST /worktrees` with `{"projectPath":"/absolute/git/repository","name":"feature-work","branch":"feature","createBranch":true}` creates a worktree and branch. Omit `createBranch` to attach an existing branch. `parentPath` optionally chooses another existing parent directory.
 
 All paths are local host paths. Project creation makes a directory only (it does not initialize Git). Worktree operations require an existing Git repository. These APIs are available to callers on the local host.
+
+Project and workspace organization uses these endpoints:
+
+- `GET /registered-projects` lists explicitly registered projects and their workspace paths. Git workspaces include the registered checkout and each linked worktree.
+- `POST /registered-projects` with `{"path":"/absolute/existing/directory"}` registers an existing folder or repository. A path inside a Git checkout resolves to that checkout's root.
+- `DELETE /registered-projects?path=/absolute/project` unregisters it from the sidebar; it does not delete the folder, repository, or worktrees.
+- `GET /workspace-layout?workspacePath=/absolute/checkout` reads saved tab and split-pane state.
+- `PUT /workspace-layout` saves that state with `workspacePath`, `windows`, `panes`, `closedSessionIds`, `splitDirection`, and `splitRatio`.
+
+The browser matches OpenCode sessions to a workspace by working directory. Sessions outside registered workspaces remain in the Unassigned list. Workspace layout is saved on the host. A terminal tab reattaches to its shell while that shell is still alive; shell processes do not survive a host restart.
 
 ## OpenCode sessions and terminal
 

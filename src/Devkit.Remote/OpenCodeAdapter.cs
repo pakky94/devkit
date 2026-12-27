@@ -35,7 +35,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         try
         {
             var session = await ReadDataAsync<NativeSession>(path, cancellationToken);
-            var messages = ReadDataAsync<NativeMessage[]>(path + "/message?limit=50&order=desc", cancellationToken);
+            var messages = ReadMessageHistoryAsync(path, cancellationToken);
             var permissions = ReadDataAsync<NativePermission[]>(path + "/permission", cancellationToken);
             var forms = ReadDataAsync<NativeForm[]>(path + "/form", cancellationToken);
             await Task.WhenAll(messages, permissions, forms);
@@ -43,12 +43,37 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 .Select(permission => new InputRequest(permission.Id, "permission", permission.Message ?? permission.Action, permission.Resources))
                 .Concat((await forms).Select(MapForm))
                 .ToArray();
-            return new NativeDetails(session, (await messages).Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(), requests);
+            return new NativeDetails(session, (await messages).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(), requests);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
+    }
+
+    private async Task<List<NativeMessage>> ReadMessageHistoryAsync(string path, CancellationToken cancellationToken)
+    {
+        const int pageSize = 100;
+        var messages = new List<NativeMessage>();
+        string? cursor = null;
+        var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+        do
+        {
+            var query = cursor is null
+                ? $"?limit={pageSize}&order=desc"
+                : $"?limit={pageSize}&cursor={Uri.EscapeDataString(cursor)}";
+            using var response = await http.GetAsync(path + "/message" + query, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var page = await response.Content.ReadFromJsonAsync<NativeMessagesResponse>(cancellationToken)
+                ?? throw new JsonException("OpenCode did not return session messages.");
+            messages.AddRange(page.Data ?? []);
+            cursor = page.Cursor?.Next;
+            if (cursor is not null && !seenCursors.Add(cursor))
+                throw new JsonException("OpenCode returned a repeated session message cursor.");
+        }
+        while (cursor is not null);
+
+        return messages;
     }
 
     private async Task<T> ReadDataAsync<T>(string path, CancellationToken cancellationToken)
@@ -68,6 +93,8 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         "user" when message.Text is not null => new(message.Id, "user", message.Text),
         "assistant" when message.Content is not null => new(message.Id, "assistant",
             string.Join("\n\n", message.Content.Where(part => part.Type == "text").Select(part => part.Text))),
+        "compaction" when !string.IsNullOrWhiteSpace(message.Summary) =>
+            new(message.Id, "assistant", $"Compaction summary\n\n{message.Summary}"),
         _ => null
     };
 
@@ -104,9 +131,11 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() > 0);
 
     private sealed record NativeResponse<T>(T Data);
+    private sealed record NativeMessagesResponse(NativeMessage[]? Data, NativeMessageCursor? Cursor);
+    private sealed record NativeMessageCursor(string? Previous, string? Next);
     private sealed record NativeLocation(string Directory);
     private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome);
-    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content);
+    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary);
     private sealed record NativePart(string Type, string? Text);
     private sealed record NativePermission(string Id, string Action, string[] Resources, string? Message);
     private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);

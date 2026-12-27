@@ -50,11 +50,17 @@ function App() {
 }
 
 function selectedFromUrl() { return new URLSearchParams(location.search).get('session'); }
+function workspaceFromUrl() { return new URLSearchParams(location.search).get('workspace'); }
 
 function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
   const [sessionId, setSessionId] = useState(selectedFromUrl);
+  const [workspacePath, setWorkspacePath] = useState(workspaceFromUrl);
   const [connection, setConnection] = useState({ snapshot: null, message: 'Connecting to sessions…' });
   const [projects, setProjects] = useState({ items: null, message: 'Checking project availability…' });
+  const [registeredProjects, setRegisteredProjects] = useState({ items: null, message: 'Loading projects…' });
+  const [layout, setLayout] = useState(null);
+  const [loadedLayoutPath, setLoadedLayoutPath] = useState(null);
+  const [layoutError, setLayoutError] = useState('');
   const [currentPath, setCurrentPath] = useState(null);
   const [listingVersion, setListingVersion] = useState(0);
   const [rootError, setRootError] = useState('');
@@ -64,13 +70,66 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
   const [directoryPending, setDirectoryPending] = useState(false);
   const [directoryError, setDirectoryError] = useState('');
   const [terminalCwd, setTerminalCwd] = useState('');
-  useEffect(() => {
-    function openTerminal(event) {
-      if (typeof event.detail?.cwd === 'string' && event.detail.cwd) setTerminalCwd(event.detail.cwd);
+  async function refreshRegisteredProjects() {
+    try {
+      const response = await fetch(`${api}/registered-projects`);
+      if (!response.ok) throw new Error(`Registered projects endpoint returned ${response.status}.`);
+      const items = await response.json();
+      if (!Array.isArray(items)) throw new Error('Registered projects endpoint returned an unexpected response.');
+      setRegisteredProjects({ items, message: '' });
+    } catch (error) {
+      setRegisteredProjects({ items: null, message: error.message || 'Could not load registered projects.' });
     }
-    document.addEventListener('devkit-open-terminal', openTerminal);
-    return () => document.removeEventListener('devkit-open-terminal', openTerminal);
-  }, []);
+  }
+  useEffect(() => { void refreshRegisteredProjects(); }, []);
+  useEffect(() => {
+    let active = true;
+    setLayout(null);
+    setLoadedLayoutPath(null);
+    setLayoutError('');
+    if (!workspacePath) return () => { active = false; };
+    const url = new URL(`${api}/workspace-layout`, location.href);
+    url.searchParams.set('workspacePath', workspacePath);
+    fetch(url).then(async response => {
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail.error || `Workspace layout endpoint returned ${response.status}.`);
+      }
+      const saved = await response.json();
+      if (active) { setLayout(saved); setLoadedLayoutPath(workspacePath); }
+    }).catch(error => {
+      if (active) { setLayout(null); setLayoutError(error.message || 'Could not load this workspace layout.'); setLoadedLayoutPath(workspacePath); }
+    });
+    return () => { active = false; };
+  }, [workspacePath]);
+  useEffect(() => {
+    if (!layout || loadedLayoutPath !== workspacePath || !connection.snapshot || !workspacePath) return;
+    const existing = new Set(layout.windows.filter(window => window.kind === 'session').map(window => window.sessionId));
+    const closed = new Set(layout.closedSessionIds ?? []);
+    const missing = connection.snapshot.sessions.filter(session => session.directory === workspacePath && !existing.has(session.id) && !closed.has(session.id));
+    if (!missing.length) return;
+    const windows = [...layout.windows];
+    const panes = layout.panes.length ? [...layout.panes] : [{ id: 'pane-1', windowIds: [], activeWindowId: null }];
+    const firstPane = panes[0];
+    for (const session of missing) {
+      const id = `session:${session.id}`;
+      windows.push({ id, kind: 'session', sessionId: session.id, shellId: null, title: session.title });
+      firstPane.windowIds = [...firstPane.windowIds, id];
+      firstPane.activeWindowId = id;
+    }
+    setLayout({ ...layout, windows, panes, closedSessionIds: layout.closedSessionIds ?? [] });
+  }, [connection.snapshot, layout, loadedLayoutPath, workspacePath]);
+  useEffect(() => {
+    if (!layout || loadedLayoutPath !== workspacePath || !workspacePath) return;
+    const timer = setTimeout(() => {
+      void fetch(`${api}/workspace-layout`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspacePath, ...layout }),
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [layout, loadedLayoutPath, workspacePath]);
   useEffect(() => {
     let active = true;
     fetch(`${api}/projects/root`).then(async response => {
@@ -108,7 +167,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
     finally { setDirectoryPending(false); }
   }
   useEffect(() => {
-    function restoreSelection() { setSessionId(selectedFromUrl()); }
+    function restoreSelection() { setSessionId(selectedFromUrl()); setWorkspacePath(workspaceFromUrl()); }
     window.addEventListener('popstate', restoreSelection);
     return () => window.removeEventListener('popstate', restoreSelection);
   }, []);
@@ -116,7 +175,6 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
     let active = true; let currentSocket; let retry; let attempt = 0;
     function connect() {
       const url = new URL(`${api}/sessions`, location.href); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-      if (sessionId) url.searchParams.set('session', sessionId);
       const socket = new WebSocket(url, 'devkit.remote.v1'); currentSocket = socket;
       socket.onmessage = ({ data }) => {
         if (!active || socket !== currentSocket) return;
@@ -139,64 +197,333 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
     setConnection(previous => ({ ...previous, message: 'Connecting to sessions…' }));
     document.addEventListener('visibilitychange', reconnectWhenVisible); window.addEventListener('online', reconnectWhenVisible); connect();
     return () => { active = false; clearTimeout(retry); document.removeEventListener('visibilitychange', reconnectWhenVisible); window.removeEventListener('online', reconnectWhenVisible); currentSocket?.close(); };
-  }, [sessionId]);
-  function select(id) { const url = new URL(location.href); url.searchParams.set('session', id); history.pushState(null, '', url); setSessionId(id); setActiveView('sessions'); }
+  }, []);
+  function writeSelection(nextWorkspacePath, nextSessionId = null) {
+    const url = new URL(location.href);
+    if (nextWorkspacePath) url.searchParams.set('workspace', nextWorkspacePath);
+    else url.searchParams.delete('workspace');
+    if (nextSessionId) url.searchParams.set('session', nextSessionId);
+    else url.searchParams.delete('session');
+    history.pushState(null, '', url);
+    setWorkspacePath(nextWorkspacePath);
+    setSessionId(nextSessionId);
+    setActiveView('sessions');
+  }
+  function selectWorkspace(path) { writeSelection(path); }
+  function openTerminalForPath(path) { writeSelection(path); setTerminalCwd(path); }
+  function selectSession(session) {
+    const registeredPaths = (registeredProjects.items ?? []).flatMap(project => project.workspaces.map(workspace => workspace.path));
+    const matchingPath = registeredPaths.find(path => path === session.directory) ?? null;
+    writeSelection(matchingPath, session.id);
+  }
+  async function registerProject(path) {
+    try {
+      const response = await fetch(`${api}/registered-projects`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail.error || `Could not register project (${response.status}).`);
+      }
+      const project = await response.json();
+      await refreshRegisteredProjects();
+      writeSelection(project.path);
+      return true;
+    } catch (failure) {
+      setRootError(failure.message || 'Could not register project.');
+      return false;
+    }
+  }
+  async function unregisterProject(path) {
+    if (!window.confirm(`Remove ${path} from the project list? Files and worktrees will not be deleted.`)) return;
+    const activeProject = (registeredProjects.items ?? []).find(project => project.path === path);
+    const removeActiveWorkspace = activeProject?.workspaces.some(workspace => workspace.path === workspacePath);
+    const url = new URL(`${api}/registered-projects`, location.href); url.searchParams.set('path', path);
+    const response = await fetch(url, { method: 'DELETE' });
+    if (response.ok) {
+      await refreshRegisteredProjects();
+      if (removeActiveWorkspace) writeSelection(null);
+    }
+  }
   const snapshot = connection.snapshot;
-  const detail = snapshot?.selected?.session.id === sessionId ? snapshot.selected : null;
-  const sessionListProps = { snapshot, connection, sessionId, onSelect: select };
+  const registeredPaths = new Set((registeredProjects.items ?? []).map(project => project.path));
+  const sessionListProps = {
+    snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
+    onSelectSession: selectSession, onRegisterProject: registerProject, onUnregisterProject: unregisterProject,
+  };
   return <>
-    {sidebarSessionsHost && createPortal(<SessionList {...sessionListProps} variant="sidebar" />, sidebarSessionsHost)}
+    {sidebarSessionsHost && createPortal(<ProjectWorkspaceNav {...sessionListProps} />, sidebarSessionsHost)}
     <div className={`workspace-content ${activeView === 'sessions' ? 'sessions-view' : 'management-view'}`}>
     {activeView !== 'sessions' && <div className="workspace-tools">
     {activeView === 'projects' && <section className="section-block" id="projects"><div className="section-heading"><div><span className="section-kicker">BROWSE HOST FOLDERS</span><h2>Projects <span className="muted-count">{projects.items?.length ?? '—'}</span></h2></div><button className="outline-button" onClick={() => { setShowDirectoryForm(value => !value); setDirectoryError(''); }} disabled={!currentPath}><Icon name="plus" /> New folder</button></div>
       <p className="section-description">Open folders to browse. New folder creates a directory only; Git repositories are labeled and can be selected to manage worktrees.</p>
-      <div className="path-bar"><span className="path-label">CURRENT FOLDER</span><code>{currentPath ?? 'Loading safe location…'}</code>{currentPath && <button onClick={async () => { try { const response = await fetch(`${api}/projects/root`); if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`); const root = await response.json(); setCurrentPath(root.path); setSelectedProject(null); setRootError(''); } catch (failure) { setRootError(failure.message || 'Could not return to the root location.'); } }}>Home</button>}{currentPath && currentPath !== '/' && <button onClick={() => setCurrentPath(currentPath.replace(/\/[^/]+\/?$/, '') || '/')}>Parent folder</button>}</div>
+      <div className="path-bar"><span className="path-label">CURRENT FOLDER</span><code>{currentPath ?? 'Loading safe location…'}</code>{currentPath && <button onClick={async () => { try { const response = await fetch(`${api}/projects/root`); if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`); const root = await response.json(); setCurrentPath(root.path); setSelectedProject(null); setRootError(''); } catch (failure) { setRootError(failure.message || 'Could not return to the root location.'); } }}>Home</button>}{currentPath && currentPath !== '/' && <button onClick={() => setCurrentPath(currentPath.replace(/\/[^/]+\/?$/, '') || '/')}>Parent folder</button>}{currentPath && !registeredPaths.has(currentPath) && <button onClick={() => void registerProject(currentPath)}>Add current folder</button>}</div>
       {rootError && <p className="action-error" role="alert">{rootError}</p>}
       {showDirectoryForm && <form className="inline-create" onSubmit={createDirectory}><label htmlFor="directory-name">Folder name</label><input id="directory-name" value={directoryName} onChange={event => setDirectoryName(event.target.value)} required maxLength={120} placeholder="e.g. my-project" disabled={directoryPending} /><button className="primary-button" disabled={directoryPending || !directoryName.trim()}>{directoryPending ? 'Creating…' : 'Create folder'}</button>{directoryError && <p className="action-error" role="alert">{directoryError}</p>}</form>}
       {projects.items?.length ? <div className="project-grid">{projects.items.map(project => project.isGit
-        ? <ProjectCard key={project.path} project={project} selected={selectedProject?.path === project.path} onOpen={() => { setCurrentPath(project.path); setSelectedProject(project); }} onSelect={() => { setSelectedProject(project); setActiveView('worktrees'); }} onTerminal={() => setTerminalCwd(project.path)} />
-        : <DirectoryCard key={project.path} directory={project} onOpen={() => { setCurrentPath(project.path); setSelectedProject(null); }} />)}</div> : <div className="empty-panel"><div className="empty-graphic"><Icon name="folder" /><span>+</span></div><div><h3>{projects.items ? 'This folder is empty' : currentPath === null ? 'Finding a safe browse location' : 'Projects could not be loaded'}</h3><p>{projects.items ? 'Create a folder here or browse to an existing Git repository.' : projects.message || rootError || 'Loading the host-provided browse location…'}</p></div><button className="text-button" onClick={() => setListingVersion(value => value + 1)}>{projects.items ? 'Refresh listing' : 'Try again'} <Icon name="arrow" /></button></div>}
+        ? <ProjectCard key={project.path} project={project} selected={registeredPaths.has(project.path)} onOpen={() => { setCurrentPath(project.path); setSelectedProject(project); }} onRegister={() => void registerProject(project.path)} onSelect={() => { setSelectedProject(project); setActiveView('worktrees'); }} onTerminal={() => openTerminalForPath(project.path)} />
+        : <DirectoryCard key={project.path} directory={project} registered={registeredPaths.has(project.path)} onOpen={() => { setCurrentPath(project.path); setSelectedProject(null); }} onRegister={() => void registerProject(project.path)} />)}</div> : <div className="empty-panel"><div className="empty-graphic"><Icon name="folder" /><span>+</span></div><div><h3>{projects.items ? 'This folder is empty' : currentPath === null ? 'Finding a safe browse location' : 'Projects could not be loaded'}</h3><p>{projects.items ? 'Create a folder here or browse to an existing Git repository.' : projects.message || rootError || 'Loading the host-provided browse location…'}</p></div><button className="text-button" onClick={() => setListingVersion(value => value + 1)}>{projects.items ? 'Refresh listing' : 'Try again'} <Icon name="arrow" /></button></div>}
       {selectedProject && <div className="selected-repo"><span>SELECTED REPOSITORY</span><strong>{selectedProject.name}</strong><code>{selectedProject.path}</code></div>}
     </section>}
     {activeView === 'worktrees' && <div className="worktrees-view">
       <label className="worktree-project-picker">Repository
-        <select value={selectedProject?.path ?? ''} onChange={event => setSelectedProject(projects.items?.find(project => project.path === event.target.value && project.isGit) ?? null)}>
+        <select value={selectedProject?.path ?? ''} onChange={event => setSelectedProject(registeredProjects.items?.find(project => project.path === event.target.value && project.isGit) ?? null)}>
           <option value="">Choose a Git repository</option>
-          {projects.items?.filter(project => project.isGit).map(project => <option key={project.path} value={project.path}>{project.name}</option>)}
+          {registeredProjects.items?.filter(project => project.isGit).map(project => <option key={project.path} value={project.path}>{project.name}</option>)}
         </select>
       </label>
-      <WorktreeSection project={selectedProject} onOpenTerminal={setTerminalCwd} />
+      <WorktreeSection project={selectedProject} onOpenTerminal={openTerminalForPath} onWorkspaceCreated={path => { void refreshRegisteredProjects(); writeSelection(path); }} />
     </div>}
-    {activeView !== 'sessions' && terminalCwd && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}><TerminalPanel cwd={terminalCwd} onClose={() => setTerminalCwd('')} /></React.Suspense>}
     </div>}
     {activeView === 'sessions' && <div className="conversation-workspace">
-    <section className="section-block sessions-block" id="sessions"><div className="section-heading"><div><span className="section-kicker">PICK UP WHERE YOU LEFT OFF</span><h2>Conversation <span className="live-tag"><span />LIVE</span></h2></div></div><p className="section-description">View session activity, send a prompt, or respond to a pending request. Actions are sent to the connected host.</p>
-      <div className="mobile-session-picker"><SessionList {...sessionListProps} variant="mobile" /></div>
-      <section className="conversation" aria-label="Conversation">{detail ? <><div className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><div className="conversation-head-actions"><button className="terminal-open-button" onClick={() => document.dispatchEvent(new CustomEvent('devkit-open-terminal', { detail: { cwd: detail.session.directory } }))}>Open terminal</button><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></div></div><div className="conversation-body">{detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}{detail.messages.filter(message => message.text).map(message => <article className={`message ${message.role === 'user' ? 'from-user' : ''}`} key={message.id}><div className="message-avatar">{message.role === 'user' ? 'Y' : 'O'}</div><div><h3>{message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{message.text}</p></div></article>)}</div><SessionComposer session={detail.session} /></> : <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{connection.message ? 'Your sessions are on the way' : snapshot?.selectionUnavailable ? 'This session is unavailable' : 'Select a session'}</h3><p>{connection.message ? 'We’ll show your recent OpenCode activity here once connected.' : 'Choose a session from the left sidebar to preview its conversation and current status.'}</p>{!connection.message && <span className="key-hint">Select a session <kbd>↵</kbd></span>}</div>}</section>
-    </section>
+      <div className="mobile-workspace-picker"><ProjectWorkspaceNav {...sessionListProps} /></div>
+      <WorkspaceWindows
+        connection={connection}
+        sessions={snapshot?.sessions ?? []}
+        workspacePath={workspacePath}
+        layout={loadedLayoutPath === workspacePath ? layout : null}
+        layoutError={layoutError}
+        setLayout={setLayout}
+        selectedSessionId={sessionId}
+        onOpenSession={id => { setSessionId(id); const url = new URL(location.href); url.searchParams.set('workspace', workspacePath); url.searchParams.set('session', id); history.replaceState(null, '', url); }}
+        terminalCwd={terminalCwd}
+        onClearTerminal={setTerminalCwd}
+      />
     </div>}
     </div>
   </>;
 }
 
-function SessionList({ snapshot, connection, sessionId, onSelect, variant }) {
+function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects, workspacePath, onSelectWorkspace, onSelectSession, onRegisterProject, onUnregisterProject }) {
   const sessions = snapshot?.sessions ?? [];
+  const workspaces = projects.flatMap(project => project.workspaces.map(workspace => ({ ...workspace, project })));
+  const unassigned = sessions.filter(session => !workspaces.some(workspace => workspace.path === session.directory));
   return (
-    <aside className={`session-list session-list-${variant}`} aria-label="Recent sessions">
-      <div className="list-heading"><span>SESSIONS</span><span>{snapshot ? sessions.length : '—'}</span></div>
-      {connection.message && <div className="session-state" role="status"><span className={connection.message.toLowerCase().includes('connect') ? 'loading-spinner small' : 'status-ring'} />{connection.message}</div>}
-      {snapshot && sessions.length === 0 && <div className="list-empty">No sessions yet.<small>Start a session in OpenCode on your host.</small></div>}
-      <ul>{sessions.map(session => (
-        <li key={session.id}>
-          <button className="session-button" aria-current={session.id === sessionId ? 'true' : undefined} onClick={() => onSelect(session.id)}>
-            <span className={`session-status ${session.status === 'running' ? 'running' : ''}`} />
-            <span className="session-info"><strong>{session.title || 'Untitled session'}</strong><small>{session.directory}</small><small className="session-status-label">{session.status}</small></span>
-            <span className="session-chevron">›</span>
-          </button>
-        </li>
-      ))}</ul>
-    </aside>
+    <nav className="project-workspace-nav" aria-label="Projects and workspaces">
+      <div className="list-heading"><span>PROJECT WORKSPACES</span><span>{projects.length}</span></div>
+      {connection.message && <div className="session-state" role="status"><span className="loading-spinner small" />{connection.message}</div>}
+      {projects.map(project => (
+        <section className="project-tree" key={project.path}>
+          <div className="project-tree-heading">
+            <Icon name="folder" />
+            <strong title={project.path}>{project.name}</strong>
+            <button type="button" aria-label={`Unregister ${project.name}`} title="Remove from project list" onClick={() => onUnregisterProject(project.path)}>×</button>
+          </div>
+          <ul>{project.workspaces.map(workspace => (
+            <li key={workspace.path}>
+              <button className={`workspace-tree-button ${workspacePath === workspace.path ? 'active' : ''}`} aria-current={workspacePath === workspace.path ? 'page' : undefined} onClick={() => onSelectWorkspace(workspace.path)}>
+                <span className={`workspace-tree-mark ${workspace.isMain ? 'main' : ''}`} />
+                <span><strong>{workspace.isMain ? 'Main' : workspace.name}</strong><small>{workspace.isMain ? project.path : workspace.branch || workspace.path}</small></span>
+                <span className="workspace-tree-count">{sessions.filter(session => session.directory === workspace.path).length || ''}</span>
+              </button>
+            </li>
+          ))}</ul>
+        </section>
+      ))}
+      {!projects.length && !connection.message && <div className="list-empty">No projects yet.<small>Open Projects to register a folder or repository.</small></div>}
+      <section className="unassigned-tree">
+        <div className="project-tree-heading"><Icon name="terminal" /><strong>Unassigned</strong><span>{snapshot ? unassigned.length : '—'}</span></div>
+        {!snapshot && <div className="session-state"><span className="loading-spinner small" />Loading sessions…</div>}
+        {snapshot && unassigned.length === 0 && <p className="unassigned-empty">Sessions outside registered workspaces will appear here.</p>}
+        <ul>{unassigned.map(session => (
+          <li key={session.id}>
+            <div className="unassigned-session">
+              <button className="workspace-tree-button" aria-current={session.id === sessionId ? 'true' : undefined} onClick={() => onSelectSession(session)}>
+                <span className={`session-status ${session.status === 'running' ? 'running' : ''}`} />
+                <span><strong>{session.title || 'Untitled session'}</strong><small>{session.directory}</small></span>
+              </button>
+              <button className="unassigned-register" title="Register this session's folder as a project" onClick={() => void onRegisterProject(session.directory)}>＋</button>
+            </div>
+          </li>
+        ))}</ul>
+      </section>
+    </nav>
   );
+}
+
+function WorkspaceWindows({ connection, sessions, workspacePath, layout, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal }) {
+  const missingWorkspace = !workspacePath;
+
+  function updateLayout(update) {
+    setLayout(current => current ? update(current) : current);
+  }
+  function openSession(paneId, session) {
+    const id = `session:${session.id}`;
+    updateLayout(current => {
+      const currentPane = current.panes.find(pane => pane.windowIds.includes(id));
+      const existingWindow = current.windows.find(window => window.id === id);
+      const window = existingWindow ?? { id, kind: 'session', sessionId: session.id, shellId: null, title: session.title };
+      return {
+        ...current,
+        closedSessionIds: (current.closedSessionIds ?? []).filter(closedId => closedId !== session.id),
+        windows: existingWindow ? current.windows : [...current.windows, window],
+        panes: current.panes.map(pane => {
+          const windowIds = pane.windowIds.filter(windowId => windowId !== id);
+          if (pane.id === paneId) return { ...pane, windowIds: [...windowIds, id], activeWindowId: id };
+          if (pane.id === currentPane?.id) return { ...pane, windowIds, activeWindowId: pane.activeWindowId === id ? windowIds.at(-1) ?? null : pane.activeWindowId };
+          return pane;
+        }),
+      };
+    });
+    onOpenSession(session.id);
+  }
+  function openTerminal(paneId) {
+    const id = `terminal:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
+    updateLayout(current => ({
+      ...current,
+      windows: [...current.windows, { id, kind: 'terminal', sessionId: null, shellId: null, title: 'Terminal' }],
+      panes: current.panes.map(pane => pane.id === paneId
+        ? { ...pane, windowIds: [...pane.windowIds, id], activeWindowId: id }
+        : pane),
+    }));
+  }
+  function closeWindow(id) {
+    updateLayout(current => ({
+      ...current,
+      windows: current.windows.filter(window => window.id !== id),
+      closedSessionIds: current.windows.find(window => window.id === id)?.kind === 'session'
+        ? [...new Set([...(current.closedSessionIds ?? []), current.windows.find(window => window.id === id).sessionId])]
+        : current.closedSessionIds ?? [],
+      panes: current.panes.map(pane => {
+        const windowIds = pane.windowIds.filter(windowId => windowId !== id);
+        return { ...pane, windowIds, activeWindowId: pane.activeWindowId === id ? windowIds.at(-1) ?? null : pane.activeWindowId };
+      }),
+    }));
+  }
+  function split(direction) {
+    updateLayout(current => current.panes.length > 1 ? current : ({
+      ...current,
+      splitDirection: direction,
+      splitRatio: 0.5,
+      panes: [...current.panes, { id: 'pane-2', windowIds: [], activeWindowId: null }],
+    }));
+  }
+  function unsplit() {
+    updateLayout(current => {
+      if (current.panes.length < 2) return current;
+      const [first, ...rest] = current.panes;
+      const windowIds = [...first.windowIds, ...rest.flatMap(pane => pane.windowIds)];
+      const activeWindowId = rest.find(pane => pane.activeWindowId)?.activeWindowId ?? first.activeWindowId;
+      return { ...current, panes: [{ ...first, windowIds, activeWindowId }], splitDirection: null };
+    });
+  }
+
+  useEffect(() => {
+    if (!layout || !workspacePath || terminalCwd !== workspacePath) return;
+    openTerminal(layout.panes[0]?.id ?? 'pane-1');
+    onClearTerminal(null);
+  }, [layout, onClearTerminal, terminalCwd, workspacePath]);
+
+  if (missingWorkspace) {
+    return <div className="conversation-workspace">
+      {selectedSessionId
+        ? <AgentWindow session={sessions.find(item => item.id === selectedSessionId)} sessionId={selectedSessionId} error={connection.message} />
+        : <div className="workspace-empty"><div className="conversation-symbol"><Icon name="folder" /></div><h2>Choose a workspace</h2><p>Select a project workspace in the sidebar, or choose an unassigned session to open its conversation.</p></div>}
+    </div>;
+  }
+  if (!layout) return <div className="workspace-loading"><span className="loading-spinner" />Restoring workspace…</div>;
+
+  const workspaceSessions = sessions.filter(session => session.directory === workspacePath);
+  const windowById = new Map(layout.windows.map(window => [window.id, window]));
+  const splitStyle = layout.splitDirection === 'horizontal'
+    ? { gridTemplateColumns: `${layout.splitRatio * 100}% minmax(0, 1fr)` }
+    : layout.splitDirection === 'vertical'
+      ? { gridTemplateRows: `${layout.splitRatio * 100}% minmax(0, 1fr)` }
+      : undefined;
+  return <section className="workspace-windows">
+    <header className="workspace-window-heading">
+      <div><span className="section-kicker">WORKSPACE</span><h2>{workspacePath.split('/').filter(Boolean).at(-1) || workspacePath}</h2><code>{workspacePath}</code></div>
+      <div className="workspace-layout-actions">
+        {layout.panes.length < 2
+          ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>
+          : <button className="outline-button" onClick={unsplit}>Close split</button>}
+        {layout.panes.length === 2 && <input aria-label="Resize split panes" className="split-ratio" type="range" min="25" max="75" value={Math.round(layout.splitRatio * 100)} onChange={event => updateLayout(current => ({ ...current, splitRatio: Number(event.target.value) / 100 }))} />}
+      </div>
+    </header>
+    <div className={`workspace-pane-grid ${layout.splitDirection ? `split-${layout.splitDirection}` : ''}`} style={splitStyle}>
+      {layout.panes.map(pane => {
+        const windows = pane.windowIds.map(id => windowById.get(id)).filter(Boolean);
+        const activeWindow = windowById.get(pane.activeWindowId);
+        return <section className="workspace-pane" key={pane.id} aria-label="Workspace pane">
+          <div className="workspace-pane-tabs">
+            {windows.map(window => {
+              const session = sessions.find(item => item.id === window.sessionId);
+              const title = window.kind === 'terminal' ? window.title || 'Terminal' : session?.title || window.title || 'OpenCode';
+              return <div className={`workspace-tab-wrap ${activeWindow?.id === window.id ? 'active' : ''}`} key={window.id}>
+                <button className="workspace-tab" onClick={() => updateLayout(current => ({ ...current, panes: current.panes.map(item => item.id === pane.id ? { ...item, activeWindowId: window.id } : item) }))} title={title}>
+                  <Icon name={window.kind === 'terminal' ? 'terminal' : 'grid'} />{title}
+                </button>
+                <button className="workspace-tab-close" aria-label={`Close ${title}`} onClick={() => closeWindow(window.id)}>×</button>
+              </div>;
+            })}
+            <label className="workspace-add-session"><span className="sr-only">Open existing session in this pane</span>
+              <select value="" onChange={event => { const session = workspaceSessions.find(item => item.id === event.target.value); if (session) openSession(pane.id, session); }} aria-label="Open session in pane">
+                <option value="">＋ Session</option>
+                {workspaceSessions.map(session => <option value={session.id} key={session.id}>{session.title || 'Untitled session'}</option>)}
+              </select>
+            </label>
+            <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
+          </div>
+          <div className="workspace-window-content">
+            {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
+            {activeWindow?.kind === 'session' && <AgentWindow session={sessions.find(item => item.id === activeWindow.sessionId)} sessionId={activeWindow.sessionId} />}
+            {activeWindow?.kind === 'terminal' && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}>
+              <TerminalPanel cwd={workspacePath} shellId={activeWindow.shellId} onShellId={shellId => updateLayout(current => ({
+                ...current,
+                windows: current.windows.map(window => window.id === activeWindow.id ? { ...window, shellId } : window),
+              }))} onClose={() => closeWindow(activeWindow.id)} />
+            </React.Suspense>}
+          </div>
+        </section>;
+      })}
+    </div>
+  </section>;
+}
+
+function AgentWindow({ session, sessionId, error }) {
+  const [detail, setDetail] = useState(null);
+  const [detailError, setDetailError] = useState('');
+  useEffect(() => {
+    let active = true;
+    let socket;
+    let retry;
+    let attempt = 0;
+    if (!sessionId) return () => { active = false; };
+    function connect() {
+      const url = new URL(`${api}/sessions`, location.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      url.searchParams.set('session', sessionId);
+      socket = new WebSocket(url, 'devkit.remote.v1');
+      socket.onmessage = ({ data }) => {
+        if (!active) return;
+        try {
+          const frame = JSON.parse(data);
+          if (frame.type === 'snapshot') {
+            setDetail(frame.snapshot?.selected ?? null);
+            setDetailError(frame.snapshot?.selectionUnavailable ? 'This session is unavailable.' : '');
+          } else {
+            setDetail(null);
+            setDetailError(frame.message || 'Session data unavailable.');
+          }
+          attempt = 0;
+        } catch { setDetailError('Received an unreadable response from the session service.'); }
+      };
+      socket.onclose = () => {
+        if (active) retry = setTimeout(connect, Math.min(500 * 2 ** attempt++, 8_000));
+      };
+      socket.onerror = () => { if (active) setDetailError('Session connection interrupted. Reconnecting…'); };
+    }
+    setDetail(null);
+    connect();
+    return () => { active = false; clearTimeout(retry); socket?.close(); };
+  }, [sessionId]);
+  const activeSession = detail?.session ?? session;
+  if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
+  return <div className="agent-window">
+    <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
+    <div className="conversation-body">{detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}{detail.messages.filter(message => message.text).map(message => <article className={`message ${message.role === 'user' ? 'from-user' : ''}`} key={message.id}><div className="message-avatar">{message.role === 'user' ? 'Y' : 'O'}</div><div><h3>{message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{message.text}</p></div></article>)}</div>
+    <SessionComposer session={detail.session} />
+  </div>;
 }
 
 function RequestAction({ request, sessionId }) {
@@ -282,15 +609,15 @@ function SessionComposer({ session }) {
   return <div className="composer-wrap"><form className="composer" onSubmit={sendPrompt}><label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label><textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows="2" disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} /><div className="composer-actions"><span>Enter to send <kbd>shift ↵</kbd> for a new line</span><div>{running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}<button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)}>{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button></div></div></form>{error && <p className="action-error composer-error" role="alert">{error}</p>}</div>;
 }
 
-function DirectoryCard({ directory, onOpen }) {
-  return <article className="project-card directory-card"><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag">FOLDER</span></div><h3>{directory.name}</h3><p>{directory.path}</p><div className="project-meta"><button className="project-open" onClick={onOpen}>Open folder <Icon name="arrow" /></button></div></article>;
+function DirectoryCard({ directory, registered, onOpen, onRegister }) {
+  return <article className="project-card directory-card"><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag">{registered ? 'PROJECT' : 'FOLDER'}</span></div><h3>{directory.name}</h3><p>{directory.path}</p><div className="project-meta"><button onClick={onOpen}>Browse <Icon name="arrow" /></button>{!registered && <button className="project-open" onClick={onRegister}>Add project</button>}</div></article>;
 }
 
-function ProjectCard({ project, selected, onOpen, onSelect, onTerminal }) {
-  return <article className={`project-card ${selected ? 'selected-project' : ''}`}><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag git-tag">GIT REPOSITORY</span></div><h3>{project.name}</h3><p>{project.path}</p><div className="project-meta"><button onClick={onOpen}>Open folder <Icon name="arrow" /></button><button className="project-open" onClick={onSelect}>{selected ? 'Worktrees' : 'Manage worktrees'} <Icon name="branch" /></button></div><button className="card-terminal-button" onClick={onTerminal}><Icon name="terminal" /> Open terminal</button></article>;
+function ProjectCard({ project, selected, onOpen, onRegister, onSelect, onTerminal }) {
+  return <article className={`project-card ${selected ? 'selected-project' : ''}`}><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag git-tag">{selected ? 'PROJECT' : 'GIT REPOSITORY'}</span></div><h3>{project.name}</h3><p>{project.path}</p><div className="project-meta"><button onClick={onOpen}>Browse <Icon name="arrow" /></button>{selected ? <button className="project-open" onClick={onSelect}>Workspaces <Icon name="branch" /></button> : <button className="project-open" onClick={onRegister}>Add project</button>}</div>{selected && <button className="card-terminal-button" onClick={onTerminal}><Icon name="terminal" /> Open terminal</button>}</article>;
 }
 
-function WorktreeSection({ project, onOpenTerminal }) {
+function WorktreeSection({ project, onOpenTerminal, onWorkspaceCreated }) {
   const [worktrees, setWorktrees] = useState({ items: null, error: '', loading: false });
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -318,11 +645,13 @@ function WorktreeSection({ project, onOpenTerminal }) {
     try {
       const response = await fetch(`${api}/worktrees`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectPath: project.path, name: name.trim(), branch: branch.trim(), createBranch, ...(parentPath.trim() ? { parentPath: parentPath.trim() } : {}) }) });
       if (!response.ok) throw new Error(`Could not create worktree (${response.status}).`);
+      const created = await response.json();
       setName(''); setBranch(''); setShowForm(false);
       const url = new URL(`${api}/worktrees`, location.href); url.searchParams.set('projectPath', project.path);
       const refreshed = await fetch(url); if (!refreshed.ok) throw new Error(`Worktree created, but the list could not be refreshed (${refreshed.status}).`);
       const data = await refreshed.json(); if (!Array.isArray(data)) throw new Error('Worktree created, but the list response was unexpected.');
       setWorktrees({ items: data, error: '', loading: false });
+      onWorkspaceCreated?.(created.path);
     } catch (failure) { setError(failure.message || 'Could not create worktree.'); }
     finally { setPending(false); }
   }

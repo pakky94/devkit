@@ -5,7 +5,7 @@ import '@xterm/xterm/css/xterm.css';
 
 const api = '/remote/v1';
 
-export default function TerminalPanel({ cwd, onClose }) {
+export default function TerminalPanel({ cwd, shellId: savedShellId = null, onShellId, onClose }) {
   const hostRef = useRef(null);
   const [status, setStatus] = useState('Connecting…');
 
@@ -35,7 +35,7 @@ export default function TerminalPanel({ cwd, onClose }) {
     let active = true;
     let retryTimer;
     let retryCount = 0;
-    let shellId = null;
+    let shellId = savedShellId;
     let socket;
     const socketRef = { current: null };
     const onData = terminal.onData(data => {
@@ -67,13 +67,21 @@ export default function TerminalPanel({ cwd, onClose }) {
         if (!active || socket !== socketRef.current) return;
         try {
           const frame = JSON.parse(event.data);
-          if (frame.id) shellId = frame.id;
+          if (frame.id && frame.id !== shellId) {
+            shellId = frame.id;
+            onShellId?.(frame.id);
+          }
           if (frame.type === 'output' || frame.type === 'data' || frame.type === 'terminal') {
             terminal.write(frame.data ?? frame.text ?? '');
           }
           if (frame.type === 'error') {
             setStatus(frame.message || 'Terminal error');
             terminal.writeln(`\r\n[${frame.message || 'Terminal error'}]`);
+            if (shellId && frame.message === 'Unknown terminal or cwd mismatch.') {
+              shellId = null;
+              onShellId?.(null);
+              socket.close();
+            }
           }
           if (frame.type === 'exit') {
             setStatus('Shell exited');
