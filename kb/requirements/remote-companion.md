@@ -16,6 +16,8 @@ A workspace contains **windows** represented as tabs: existing OpenCode sessions
 
 The host persists each workspace's open tab references, tab order, active tab, and split-pane layout across browser restarts and serves the same saved layout to another browser on that host. Persisted terminal tabs reattach when their shell still exists; terminal processes do not survive a host restart.
 
+The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Split and pane-resize controls live with the workspace tabs.
+
 **Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. A session in one worktree appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its saved session/terminal tabs and pane layout.
 
 ## Continue an existing OpenCode session

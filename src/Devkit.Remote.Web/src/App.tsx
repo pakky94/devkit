@@ -27,8 +27,8 @@ export function App() {
         <div className="sidebar-sessions" ref={setSidebarSessionsHost} />
         <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>Local-only access.</strong><br />The host listens on loopback.</p></div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>Personal workspace</small></div></div></div>
       </aside>
-      <main className="main-content" id="overview">
-        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'sessions' ? 'Conversation' : activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>
+      <main className={`main-content ${activeView === 'sessions' ? 'conversation-main' : ''}`} id="overview">
+        {activeView !== 'sessions' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>}
         <div className={`page-wrap ${activeView === 'sessions' ? 'conversation-page' : ''}`}>
           {activeView !== 'sessions' && <div className="welcome-row"><div><p className="eyebrow">YOUR DEVELOPMENT SPACE</p><h1>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}<span>.</span></h1><p className="subhead">Manage your project directories and checkouts on this host.</p></div><span className="date-chip">REMOTE WORKSPACE</span></div>}
           <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} />

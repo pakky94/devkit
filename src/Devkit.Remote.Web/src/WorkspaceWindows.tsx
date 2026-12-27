@@ -71,16 +71,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     : layout.splitDirection === 'vertical'
       ? { gridTemplateRows: `${layout.splitRatio * 100}% minmax(0, 1fr)` }
       : undefined;
-  return <section className="workspace-windows">
-    <header className="workspace-window-heading">
-      <div><span className="section-kicker">WORKSPACE</span><h2>{workspacePath.split('/').filter(Boolean).at(-1) || workspacePath}</h2><code>{workspacePath}</code></div>
-      <div className="workspace-layout-actions">
-        {layout.panes.length < 2
-          ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>
-          : <button className="outline-button" onClick={unsplit}>Close split</button>}
-        {layout.panes.length === 2 && <input aria-label="Resize split panes" className="split-ratio" type="range" min="25" max="75" value={Math.round(layout.splitRatio * 100)} onChange={event => updateLayout(current => resizeWorkspaceSplit(current, Number(event.target.value) / 100))} />}
-      </div>
-    </header>
+  return <section className="workspace-windows" aria-label={`Workspace ${workspacePath}`}>
     <div className={`workspace-pane-grid ${layout.splitDirection ? `split-${layout.splitDirection}` : ''}`} style={splitStyle}>
       {layout.panes.map(pane => {
         const windows = pane.windowIds.map(id => windowById.get(id)).filter((window): window is NonNullable<typeof window> => Boolean(window));
@@ -104,6 +95,12 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               </select>
             </label>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
+            {pane.id === layout.panes[0]?.id && <div className="workspace-layout-actions">
+              {layout.panes.length < 2
+                ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>
+                : <button className="outline-button" onClick={unsplit}>Close split</button>}
+              {layout.panes.length === 2 && <input aria-label="Resize split panes" className="split-ratio" type="range" min="25" max="75" value={Math.round(layout.splitRatio * 100)} onChange={event => updateLayout(current => resizeWorkspaceSplit(current, Number(event.target.value) / 100))} />}
+            </div>}
           </div>
           <div className="workspace-window-content">
             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
