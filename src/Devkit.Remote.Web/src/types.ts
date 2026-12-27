@@ -28,6 +28,41 @@ export interface SessionEntry {
   title: string;
   directory: string;
   status: string;
+  model?: ModelSelection | null;
+  agent?: string | null;
+}
+
+export interface ModelSelection {
+  id: string;
+  providerId: string;
+  variant?: string | null;
+}
+
+export interface ModelOption extends ModelSelection {
+  modelId: string;
+  name: string;
+  contextLimit: number;
+  variants: string[];
+}
+
+export interface AgentOption {
+  id: string;
+  name: string;
+  mode: string;
+  description: string | null;
+}
+
+export interface SessionComposerOptions {
+  models: ModelOption[];
+  agents: AgentOption[];
+}
+
+export interface SessionContextUsage {
+  measured: number;
+  limit: number;
+  cacheInput: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 
 export interface ChatMessage {
@@ -36,6 +71,15 @@ export interface ChatMessage {
   text: string;
   tools?: ToolInvocation[];
   kind?: 'compaction';
+  usage?: TokenUsage | null;
+}
+
+export interface TokenUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 
 export interface ToolInvocation {

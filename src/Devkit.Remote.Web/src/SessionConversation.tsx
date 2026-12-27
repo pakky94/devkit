@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
+import { SessionComposer } from './SessionComposer';
 import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, ToolInvocation } from './types';
 import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from './transcript';
 
@@ -152,7 +153,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
           </div>
         </article>)}
     </div>
-    <SessionComposer session={detail.session} />
+    <SessionComposer session={detail.session} latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined} />
   </div>;
 }
 
@@ -251,31 +252,3 @@ function QuestionField({ field, value, disabled, onChange }: { field: QuestionFi
   const inputValue = typeof value === 'string' || typeof value === 'number' ? value : '';
   return <fieldset className="question-field" disabled={disabled}><legend>{field.title || field.key}{field.required && <span className="required-mark"> *</span>}</legend>{field.description && <p>{field.description}</p>}{type === 'boolean' ? <label className="boolean-field"><input type="checkbox" checked={Boolean(value)} onChange={event => onChange(event.target.checked)} />{field.title || 'Yes'}</label> : choice ? <div className="choice-options">{options.map(option => <label className="choice-option" key={option.value}><input type={multi ? 'checkbox' : 'radio'} name={`field-${field.key}`} checked={multi ? Array.isArray(value) && value.includes(option.value) : value === option.value} onChange={() => toggleOption(option.value)} /><span><strong>{option.label}</strong>{option.description && <small>{option.description}</small>}</span></label>)}{field.custom && <label className="choice-option"><input type={multi ? 'checkbox' : 'radio'} name={`field-${field.key}`} checked={isCustomValue} onChange={() => { if (multi && isCustomValue) { setCustomSelected(false); setCustomText(''); onChange((Array.isArray(value) ? value : []).filter(item => options.some(option => option.value === item))); } else chooseCustom(); }} /><span><strong>Other</strong><small>Enter a custom answer</small></span></label>}</div> : <input className="question-text-input" type={textType} inputMode={type === 'integer' ? 'numeric' : type === 'number' ? 'decimal' : undefined} step={type === 'integer' ? 1 : type === 'number' ? 'any' : undefined} value={inputValue} required={Boolean(field.required)} onChange={event => onChange(type === 'integer' || type === 'number' ? (event.target.value === '' ? '' : Number(event.target.value)) : event.target.value)} placeholder={field.custom ? 'Enter a custom answer' : 'Your answer'} />}{choice && field.custom && isCustomValue && <input className="question-text-input custom-answer-input" type="text" value={customText} onChange={event => updateCustom(event.target.value)} placeholder="Write your answer" />}</fieldset>;
 }
-
-function SessionComposer({ session }: { session: SessionEntry }) {
-  const [text, setText] = useState('');
-  const [pending, setPending] = useState('');
-  const [error, setError] = useState('');
-  async function sendPrompt(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const prompt = text.trim(); if (!prompt || pending) return;
-    setPending('prompt'); setError('');
-    try {
-      const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt }) });
-      if (!response.ok) throw new Error(`Could not send prompt (${response.status}).`);
-      setText('');
-    } catch (failure) { setError(errorMessage(failure, 'Could not send prompt.')); }
-    finally { setPending(''); }
-  }
-  async function interrupt() {
-    setPending('interrupt'); setError('');
-    try {
-      const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/interrupt`, { method: 'POST' });
-      if (!response.ok) throw new Error(`Could not interrupt session (${response.status}).`);
-    } catch (failure) { setError(errorMessage(failure, 'Could not interrupt session.')); }
-    finally { setPending(''); }
-  }
-  const running = String(session.status).toLowerCase() === 'running';
-  return <div className="composer-wrap"><form className="composer" onSubmit={sendPrompt}><label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label><textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><div className="composer-actions"><span>Enter to send <kbd>shift ↵</kbd> for a new line</span><div>{running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}<button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)}>{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button></div></div></form>{error && <p className="action-error composer-error" role="alert">{error}</p>}</div>;
-}
-

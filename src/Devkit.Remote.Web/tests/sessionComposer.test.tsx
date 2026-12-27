@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SessionComposer } from '../src/SessionComposer';
+import type { SessionEntry, SessionComposerOptions } from '../src/types';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('session composer settings and usage', () => {
+  it('updates sticky model, agent, and thinking settings on the session', async () => {
+    const options: SessionComposerOptions = {
+      models: [
+        { id: 'vendor/model-a', modelId: 'model-a', providerId: 'vendor', name: 'Model A', contextLimit: 100_000, variants: ['low', 'high'] },
+        { id: 'vendor/model-b', modelId: 'model-b', providerId: 'vendor', name: 'Model B', contextLimit: 200_000, variants: [] },
+      ],
+      agents: [{ id: 'build', name: 'Build', mode: 'primary', description: null }, { id: 'plan', name: 'Plan', mode: 'primary', description: null }],
+    };
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST') calls.push({ url, body: JSON.parse(String(init.body)) });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => url.endsWith('/composer-options')
+          ? options
+          : { measured: 40_000, limit: 100_000, cacheInput: 18_000, cacheRead: 12_000, cacheWrite: 500 },
+      } as Response;
+    }));
+    const session: SessionEntry = {
+      id: 'ses_settings',
+      title: 'Settings',
+      directory: '/repo',
+      status: 'idle',
+      model: { id: 'vendor/model-a', providerId: 'vendor', variant: 'low' },
+      agent: 'build',
+    };
+    render(<SessionComposer session={session} latestUsage={{ input: 20_000, output: 500, reasoning: 50, cacheRead: 10_000, cacheWrite: 300 }} />);
+
+    await screen.findByRole('option', { name: 'Model B' });
+    expect(screen.getByText('Context 40%')).toBeTruthy();
+    const usage = document.querySelector('.composer-usage');
+    expect(usage?.hasAttribute('open')).toBe(false);
+    fireEvent.click(screen.getByText('Usage details'));
+    expect(usage?.hasAttribute('open')).toBe(true);
+    expect(screen.getByText(/Cache read .* · write 500/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Thinking level'), { target: { value: 'high' } });
+    await waitFor(() => expect(calls.some(call => call.url.endsWith('/model') && JSON.stringify(call.body).includes('"variant":"high"'))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Session model'), { target: { value: JSON.stringify(['vendor', 'vendor/model-b']) } });
+    await waitFor(() => expect(calls.some(call => call.url.endsWith('/model') && JSON.stringify(call.body).includes('vendor/model-b'))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Session agent'), { target: { value: 'plan' } });
+    await waitFor(() => expect(calls.some(call => call.url.endsWith('/agent') && JSON.stringify(call.body).includes('plan'))).toBe(true));
+  });
+});

@@ -18,6 +18,7 @@ public sealed class RemoteSessionHistoryTests
         Assert.Equal("older-page", snapshot.Selected.OlderCursor);
         Assert.Equal(["assistant", "assistant", "user"], snapshot.Selected.Messages.Select(message => message.Role));
         Assert.Equal("compaction", snapshot.Selected.Messages[0].Kind);
+        Assert.Equal(new TokenUsage(12_000, 600, 80, 4_000, 100), snapshot.Selected.Messages[1].Usage);
         var tool = Assert.Single(snapshot.Selected.Messages[1].Tools!);
         Assert.Equal("bash", tool.Name);
         Assert.Equal("completed", tool.Status);
@@ -48,7 +49,7 @@ public sealed class RemoteSessionHistoryTests
                 "/api/session/active" => """{"data":{}}""",
                 "/api/session/ses_history" => """{"data":{"id":"ses_history","title":"History","location":{"directory":"/tmp"},"outcome":"idle"}}""",
                 "/api/session/ses_history/message" when uri.Query.Contains("order=desc", StringComparison.Ordinal) =>
-                    """{"data":[{"id":"msg_latest","type":"user","text":"Latest user turn"},{"id":"msg_tool","type":"assistant","content":[{"type":"tool","id":"call_1","name":"bash","state":{"status":"completed","input":{"command":"pwd"},"content":[{"type":"text","text":"/repo"}]}}]},{"id":"msg_compact","type":"compaction","summary":"Earlier work and decisions."}],"cursor":{"previous":null,"next":"older-page"}}""",
+                    """{"data":[{"id":"msg_latest","type":"user","text":"Latest user turn"},{"id":"msg_tool","type":"assistant","tokens":{"input":12000,"output":600,"reasoning":80,"cache":{"read":4000,"write":100}},"content":[{"type":"tool","id":"call_1","name":"bash","state":{"status":"completed","input":{"command":"pwd"},"content":[{"type":"text","text":"/repo"}]}}]},{"id":"msg_compact","type":"compaction","summary":"Earlier work and decisions."}],"cursor":{"previous":null,"next":"older-page"}}""",
                 "/api/session/ses_history/message" when uri.Query.Contains("cursor=older-page", StringComparison.Ordinal) =>
                     """{"data":[{"id":"msg_old_assistant","type":"assistant","content":[{"type":"text","text":"Older assistant turn"}]},{"id":"msg_old_user","type":"user","text":"Older user turn"}],"cursor":{"previous":"older-page","next":null}}""",
                 "/api/session/ses_history/permission" => """{"data":[]}""",

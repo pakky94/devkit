@@ -75,6 +75,59 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         }
     }
 
+    internal async Task<SessionComposerOptions?> ReadComposerOptionsAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        NativeSession session;
+        try
+        {
+            session = await ReadDataAsync<NativeSession>("/api/session/" + Uri.EscapeDataString(sessionId), cancellationToken);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        var location = "?location%5Bdirectory%5D=" + Uri.EscapeDataString(session.Location.Directory);
+        var modelsTask = ReadDataAsync<NativeModel[]>("/api/model" + location, cancellationToken);
+        var agentsTask = ReadDataAsync<NativeAgent[]>("/api/agent" + location, cancellationToken);
+        await Task.WhenAll(modelsTask, agentsTask);
+
+        var models = (await modelsTask)
+            .Where(model => model.Enabled)
+            .Select(model => new ModelOption(
+                model.Id,
+                model.ModelId,
+                model.ProviderId,
+                model.Name,
+                model.Limit?.Context ?? 0,
+                (model.Variants ?? []).Select(variant => variant.Id).ToArray()))
+            .ToArray();
+        var agents = (await agentsTask)
+            .Where(agent => !agent.Hidden && agent.Mode is "primary" or "all")
+            .Select(agent => new AgentOption(agent.Id, agent.Name, agent.Mode, agent.Description))
+            .ToArray();
+        return new SessionComposerOptions(models, agents);
+    }
+
+    internal async Task<SessionContextUsage?> ReadContextUsageAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var usage = await ReadDataAsync<NativeContextUsage>(
+                $"/api/experimental/session/{Uri.EscapeDataString(sessionId)}/context/usage", cancellationToken);
+            return new SessionContextUsage(
+                usage.Window?.Measured ?? 0,
+                usage.Window?.Limit ?? 0,
+                usage.Cache?.Last?.Input ?? 0,
+                usage.Cache?.Last?.CacheRead ?? 0,
+                usage.Cache?.Last?.CacheWrite ?? 0);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
     private async Task<NativeMessagesResponse> ReadMessagePageAsync(
         string path, string? cursor, CancellationToken cancellationToken)
     {
@@ -97,7 +150,9 @@ internal sealed class OpenCodeAdapter(HttpClient http)
 
     private static SessionEntry MapSession(NativeSession session, Dictionary<string, JsonElement> active) =>
         new(session.Id, session.Title ?? "Untitled session", session.Location.Directory,
-            active.ContainsKey(session.Id) ? "running" : session.Outcome ?? "idle");
+            active.ContainsKey(session.Id) ? "running" : session.Outcome ?? "idle",
+            session.Model is null ? null : new ModelSelection(session.Model.Id, session.Model.ProviderId, session.Model.Variant),
+            session.Agent);
 
     private static ChatMessage? MapMessage(NativeMessage message) => message.Type switch
     {
@@ -108,7 +163,13 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             string.Join("\n\n", message.Content.Where(part => part.Type == "text").Select(part => part.Text)),
             message.Content.Where(part => part.Type == "tool" && part.State is not null)
                 .Select(part => MapTool(part))
-                .ToArray()),
+                .ToArray(),
+            Usage: message.Tokens is null ? null : new TokenUsage(
+                message.Tokens.Input,
+                message.Tokens.Output,
+                message.Tokens.Reasoning,
+                message.Tokens.Cache.Read,
+                message.Tokens.Cache.Write)),
         "compaction" when !string.IsNullOrWhiteSpace(message.Summary) =>
             new(message.Id, "assistant", message.Summary!, Kind: "compaction"),
         _ => null
@@ -167,8 +228,19 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeMessagesResponse(NativeMessage[]? Data, NativeMessageCursor? Cursor);
     private sealed record NativeMessageCursor(string? Previous, string? Next);
     private sealed record NativeLocation(string Directory);
-    private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome);
-    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary);
+    private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome, NativeModelRef? Model, string? Agent);
+    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary, NativeTokenUsage? Tokens);
+    private sealed record NativeTokenUsage(long Input, long Output, long Reasoning, NativeCacheTokens Cache);
+    private sealed record NativeCacheTokens(long Read, long Write);
+    private sealed record NativeModelRef(string Id, string ProviderId, string? Variant);
+    private sealed record NativeModel(string Id, string ModelId, string ProviderId, string Name, bool Enabled, NativeModelLimit? Limit, NativeModelVariant[]? Variants);
+    private sealed record NativeModelLimit(long Context);
+    private sealed record NativeModelVariant(string Id);
+    private sealed record NativeAgent(string Id, string Name, string Mode, string? Description, bool Hidden);
+    private sealed record NativeContextUsage(NativeContextWindow? Window, NativeContextCache? Cache);
+    private sealed record NativeContextWindow(long Measured, long Limit);
+    private sealed record NativeContextCache(NativeContextCacheTokens? Last);
+    private sealed record NativeContextCacheTokens(long Input, long CacheRead, long CacheWrite);
     private sealed record NativePart(string Type, string? Text, string? Id, string? Name, NativeToolState? State);
     private sealed record NativeToolState(string? Status, JsonElement? Input, NativeToolContent[]? Content, JsonElement? Error);
     private sealed record NativeToolContent(string Type, string? Text);
@@ -179,9 +251,21 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
 }
 
-internal sealed record SessionEntry(string Id, string Title, string Directory, string Status);
+internal sealed record SessionEntry(
+    string Id,
+    string Title,
+    string Directory,
+    string Status,
+    ModelSelection? Model = null,
+    string? Agent = null);
 internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
-internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null);
+internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null, TokenUsage? Usage = null);
+internal sealed record TokenUsage(long Input, long Output, long Reasoning, long CacheRead, long CacheWrite);
+internal sealed record ModelSelection(string Id, string ProviderId, string? Variant = null);
+internal sealed record ModelOption(string Id, string ModelId, string ProviderId, string Name, long ContextLimit, string[] Variants);
+internal sealed record AgentOption(string Id, string Name, string Mode, string? Description);
+internal sealed record SessionComposerOptions(ModelOption[] Models, AgentOption[] Agents);
+internal sealed record SessionContextUsage(long Measured, long Limit, long CacheInput, long CacheRead, long CacheWrite);
 internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
 internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);
 internal sealed record QuestionOption(string Value, string Label, string? Description);

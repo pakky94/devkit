@@ -45,7 +45,7 @@ describe('session transcript history', () => {
     };
 
     act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/messages?'))).toBe(false);
 
     const body = container.querySelector('.conversation-body');
     expect(body).not.toBeNull();
@@ -56,13 +56,16 @@ describe('session transcript history', () => {
     });
     fireEvent.scroll(body!);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('cursor=older-page');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=older-page'))).toBe(true));
   });
 
   it('follows new messages only while the reader is at the bottom', () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
-    vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ models: [], agents: [] }),
+    }) as Response));
     const session: SessionEntry = { id: 'ses_follow', title: 'Session', directory: '/repo', status: 'idle' };
     const { container } = render(<AgentWindow session={session} sessionId={session.id} />);
     const send = (text: string) => {

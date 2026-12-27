@@ -49,6 +49,8 @@ The browser matches OpenCode sessions to a workspace by working directory. Sessi
 The local session API uses these actions:
 
 - `GET /sessions/{sessionId}/messages?cursor=...` loads an older page of transcript messages. The session WebSocket snapshot contains only the newest page and its opaque older-message cursor; the browser requests more history when the operator scrolls back.
+- `GET /sessions/{sessionId}/composer-options` reads the available models and primary agents for that session's working directory. `GET /sessions/{sessionId}/context` reads current context-window and cache usage when supported by OpenCode.
+- `POST /sessions/{sessionId}/model` with `{"id":"...","providerId":"...","variant":"..."}` and `POST /sessions/{sessionId}/agent` with `{"agent":"..."}` update the session's persistent model, thinking variant, and agent selections.
 - `POST /sessions/{sessionId}/prompt` with `{"text":"..."}` continues that existing session.
 - `POST /sessions/{sessionId}/interrupt` interrupts an active run.
 - `POST /sessions/{sessionId}/permission/{requestId}/reply` with `{"reply":"once"}`, `{"reply":"always"}`, or `{"reply":"reject"}` answers a permission request.

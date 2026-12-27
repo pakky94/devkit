@@ -21,6 +21,64 @@ public static class SessionActionEndpoints
                 ? Results.BadRequest(new { error = "Prompt text must contain 1–16000 characters." })
                 : await Forward(adapter, sessionId, "prompt", HttpMethod.Post, new { text = request.Text }, token));
 
+        api.MapGet("/{sessionId}/composer-options", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
+        {
+            if (!ValidSessionId(sessionId))
+                return Results.BadRequest(new { error = "Invalid session ID." });
+            try
+            {
+                var options = await adapter.ReadComposerOptionsAsync(sessionId, token);
+                return options is null ? Results.NotFound(new { error = "Session not found." }) : Results.Ok(options);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem("Could not load models and agents from OpenCode.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (JsonException)
+            {
+                return Results.Problem("OpenCode returned invalid model or agent data.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return Results.Problem("OpenCode did not respond before composer options timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+            }
+        });
+
+        api.MapGet("/{sessionId}/context", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
+        {
+            if (!ValidSessionId(sessionId))
+                return Results.BadRequest(new { error = "Invalid session ID." });
+            try
+            {
+                var usage = await adapter.ReadContextUsageAsync(sessionId, token);
+                return usage is null ? Results.NotFound(new { error = "Context usage is unavailable." }) : Results.Ok(usage);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem("Could not load context usage from OpenCode.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (JsonException)
+            {
+                return Results.Problem("OpenCode returned invalid context usage.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return Results.Problem("OpenCode did not respond before context usage timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+            }
+        });
+
+        api.MapPost("/{sessionId}/model", async (string sessionId, ModelSelectionRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) || !ValidOptionId(request.Id) || !ValidOptionId(request.ProviderId) ||
+            request.Variant is not null && !ValidOptionId(request.Variant)
+                ? Results.BadRequest(new { error = "Model, provider, or variant selection is invalid." })
+                : await Forward(adapter, sessionId, "model", HttpMethod.Post,
+                    new { model = new { id = request.Id, providerID = request.ProviderId, variant = request.Variant } }, token));
+
+        api.MapPost("/{sessionId}/agent", async (string sessionId, AgentSelectionRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) || !ValidOptionId(request.Agent)
+                ? Results.BadRequest(new { error = "Agent selection is invalid." })
+                : await Forward(adapter, sessionId, "agent", HttpMethod.Post, new { agent = request.Agent }, token));
+
         api.MapPost("/{sessionId}/interrupt", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
             !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
             await Forward(adapter, sessionId, "interrupt", HttpMethod.Post, null, token));
@@ -112,6 +170,8 @@ public static class SessionActionEndpoints
         id.Length is > 0 and <= 128 && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
     private static bool ValidAnswerKey(string key) =>
         key.Length is > 0 and <= 128 && key.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.');
+    private static bool ValidOptionId(string id) =>
+        id.Length is > 0 and <= 256 && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.' or '/' or ':');
     private static int AnswerSize(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => value.GetString()?.Length ?? 0,
@@ -121,6 +181,8 @@ public static class SessionActionEndpoints
     };
 
     public sealed record PromptRequest(string Text);
+    public sealed record ModelSelectionRequest(string Id, string ProviderId, string? Variant = null);
+    public sealed record AgentSelectionRequest(string Agent);
     public sealed record PermissionReply(string Reply, string? Message = null);
     public sealed record QuestionReply(Dictionary<string, JsonElement>? Answer);
 }
