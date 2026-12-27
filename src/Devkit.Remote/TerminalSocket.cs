@@ -41,16 +41,11 @@ internal static class TerminalSocket
             shell.Dispose();
     }
 
-    internal static async Task RunAsync(HttpContext context, BrowserAccess access, IHostApplicationLifetime host)
+    internal static async Task RunAsync(HttpContext context, IHostApplicationLifetime host)
     {
-        if (access.Find(context) is not { } browserLifetime)
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
         if (!context.WebSockets.IsWebSocketRequest ||
             !context.WebSockets.WebSocketRequestedProtocols.Contains(Protocol) ||
-            !BrowserAccess.IsSameOrigin(context.Request))
+            !BrowserOrigin.IsSameOrigin(context.Request))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
@@ -65,8 +60,7 @@ internal static class TerminalSocket
         }
         cwd = Path.GetFullPath(cwd);
 
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
-            context.RequestAborted, browserLifetime, host.ApplicationStopping);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, host.ApplicationStopping);
         using var socket = await context.WebSockets.AcceptWebSocketAsync(Protocol);
         Shell? shell = null;
         var attached = false;

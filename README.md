@@ -245,7 +245,7 @@ Validation checks local links from KB Markdown to files and directories in the c
 
 ## Remote OpenCode workspace
 
-Devkit Remote is an opt-in browser workspace for an OpenCode service on the same Linux host. It can browse and create project directories and Git worktrees, continue sessions, and attach a resizable terminal. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup, authentication, and private-network access.
+Devkit Remote is an opt-in, loopback-only browser workspace for an OpenCode service on the same Linux host. It can browse and create project directories and Git worktrees, continue sessions, and attach a resizable terminal. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup and local-only limits.
 
 From the repository root, build the client and start the host:
 

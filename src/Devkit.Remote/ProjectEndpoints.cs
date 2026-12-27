@@ -8,9 +8,7 @@ internal static class ProjectEndpoints
     {
         var api = app.MapGroup("/remote/v1").AddEndpointFilter(async (context, next) =>
         {
-            var access = context.HttpContext.RequestServices.GetRequiredService<BrowserAccess>();
-            if (access.Find(context.HttpContext) is null) return Results.Unauthorized();
-            if (!BrowserAccess.IsSameOriginMutation(context.HttpContext.Request))
+            if (!BrowserOrigin.IsSameOriginMutation(context.HttpContext.Request))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             return await next(context);
         });

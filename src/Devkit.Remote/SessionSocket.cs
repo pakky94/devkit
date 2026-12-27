@@ -10,15 +10,10 @@ internal static class SessionSocket
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
     private const string Protocol = "devkit.remote.v1";
 
-    internal static async Task RunAsync(HttpContext context, BrowserAccess access, OpenCodeAdapter adapter, IHostApplicationLifetime host)
+    internal static async Task RunAsync(HttpContext context, OpenCodeAdapter adapter, IHostApplicationLifetime host)
     {
-        if (access.Find(context) is not { } browserLifetime)
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
         if (!context.WebSockets.IsWebSocketRequest || !context.WebSockets.WebSocketRequestedProtocols.Contains(Protocol) ||
-            !BrowserAccess.IsSameOrigin(context.Request))
+            !BrowserOrigin.IsSameOrigin(context.Request))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
@@ -30,8 +25,7 @@ internal static class SessionSocket
             return;
         }
 
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
-            context.RequestAborted, browserLifetime, host.ApplicationStopping);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, host.ApplicationStopping);
         using var socket = await context.WebSockets.AcceptWebSocketAsync(Protocol);
         var receive = ObserveCloseAsync(socket, lifetime);
         try

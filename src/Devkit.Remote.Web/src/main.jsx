@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import './style.css';
 
 const api = '/remote/v1';
@@ -20,68 +21,28 @@ function Icon({ name }) {
 }
 
 function App() {
-  const [signedIn, setSignedIn] = useState(null);
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const checkSignIn = useCallback(async () => {
-    try {
-      const response = await fetch(`${api}/auth`);
-      if (!response.ok) throw new Error();
-      const status = await response.json();
-      setSignedIn(status.signedIn);
-      setError('');
-      return status.signedIn;
-    } catch {
-      setError('Cannot reach the Devkit Remote host.');
-      return null;
-    }
-  }, []);
-  useEffect(() => { void checkSignIn(); }, [checkSignIn]);
-
-  async function signIn(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setSubmitting(true);
-    setError('');
-    try {
-      const response = await fetch(`${api}/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: new FormData(form).get('code') }) });
-      if (response.status === 401) setError('That code did not match.');
-      else if (response.status === 429) setError('Too many tries. Wait a minute before trying again.');
-      else if (!response.ok) setError('Could not sign in.');
-      else { form.reset(); await checkSignIn(); }
-    } catch { setError('Cannot reach the Devkit Remote host.'); }
-    finally { setSubmitting(false); }
-  }
-  async function signOut() {
-    try {
-      const response = await fetch(`${api}/sign-out`, { method: 'POST' });
-      if (!response.ok) throw new Error();
-      setSignedIn(false); setError('');
-    } catch { setError('Could not sign out. Try again when the host is reachable.'); }
-  }
+  const [activeView, setActiveView] = useState('sessions');
+  const [sidebarSessionsHost, setSidebarSessionsHost] = useState(null);
 
   return (
     <div className="app-shell">
       <aside className="sidebar" aria-label="Workspace navigation">
         <a className="brand" href="#" aria-label="Devkit Remote home"><span className="brand-mark">d<span>.</span></span><span className="brand-name">devkit<span>remote</span></span></a>
-        <div className="host-card"><span className={`host-dot ${signedIn === null ? 'checking' : signedIn ? '' : 'offline'}`} /><div><strong>{signedIn ? 'Private workspace' : 'Host connection'}</strong><small>{signedIn ? 'Connected securely' : signedIn === null ? 'Checking host…' : 'Sign-in required'}</small></div><span className="host-menu" aria-hidden="true">⌄</span></div>
+        <div className="host-card"><span className="host-dot" /><div><strong>Local host</strong><small>Loopback only</small></div></div>
         <nav className="primary-nav" aria-label="Main">
-          <a className="nav-item active" href="#overview" aria-current="page"><Icon name="grid" />Overview</a>
-          <a className="nav-item" href="#projects"><Icon name="folder" />Projects<span className="nav-soon">—</span></a>
-          <a className="nav-item" href="#worktrees"><Icon name="branch" />Worktrees<span className="nav-soon">—</span></a>
-          <a className="nav-item" href="#sessions"><Icon name="terminal" />Sessions</a>
+          <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => setActiveView('projects')}><Icon name="folder" />Projects</button>
+          <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => setActiveView('worktrees')}><Icon name="branch" />Worktrees</button>
+          <button className={`nav-item ${activeView === 'sessions' ? 'active' : ''}`} aria-current={activeView === 'sessions' ? 'page' : undefined} onClick={() => setActiveView('sessions')}><Icon name="terminal" />Sessions</button>
         </nav>
-        <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>Your code stays yours.</strong><br />Private by design, on your host.</p></div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>Personal workspace</small></div>{signedIn && <button className="icon-button" aria-label="Sign out" onClick={signOut}><Icon name="dots" /></button>}</div></div>
+        <div className="sidebar-sessions" ref={setSidebarSessionsHost} />
+        <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>Local-only access.</strong><br />The host listens on loopback.</p></div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>Personal workspace</small></div></div></div>
       </aside>
       <main className="main-content" id="overview">
-        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>Overview</strong></div><div className="top-actions"><span className="secure-label"><span />{location.protocol === 'https:' ? 'Encrypted connection' : 'Local connection'}</span>{signedIn && <button className="quiet-button" onClick={signOut}>Sign out</button>}</div></header>
-        <div className="page-wrap">
-          <div className="welcome-row"><div><p className="eyebrow">YOUR DEVELOPMENT SPACE</p><h1>Good to have you here<span>.</span></h1><p className="subhead">A calm place to pick up where your code left off.</p></div><span className="date-chip">REMOTE WORKSPACE</span></div>
-          {error && <div className="alert" role="alert"><span className="alert-icon">!</span><p>{error}</p>{signedIn === null && <button onClick={checkSignIn}>Retry connection</button>}</div>}
-          {signedIn === false && <section className="signin-card" aria-labelledby="signin-title"><div className="signin-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-core"><Icon name="terminal" /></div><span className="art-star star-one">✳</span><span className="art-star star-two">✦</span></div><div className="signin-copy"><span className="section-kicker">WELCOME BACK</span><h2 id="signin-title">Sign in to your host</h2><p>Enter the one-time code shown in your Devkit Remote host terminal to open your private workspace.</p><form className="signin-form" onSubmit={signIn}><label htmlFor="code">Host sign-in code</label><input id="code" name="code" type="password" autoComplete="off" required maxLength={32} placeholder="Enter your code" /><button className="primary-button" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'} <Icon name="arrow" /></button></form><p className="signin-foot"><span>⌑</span> Your code is only sent to your host.</p></div></section>}
-          {signedIn === null && !error && <section className="loading-card" role="status"><span className="loading-spinner" />Connecting to your host…</section>}
-          {signedIn && <Workspace onConnectionLost={checkSignIn} />}
-          <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>
+        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'sessions' ? 'Conversation' : activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>
+        <div className={`page-wrap ${activeView === 'sessions' ? 'conversation-page' : ''}`}>
+          {activeView !== 'sessions' && <div className="welcome-row"><div><p className="eyebrow">YOUR DEVELOPMENT SPACE</p><h1>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}<span>.</span></h1><p className="subhead">Manage your project directories and checkouts on this host.</p></div><span className="date-chip">REMOTE WORKSPACE</span></div>}
+          <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} />
+          {activeView !== 'sessions' && <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>}
         </div>
       </main>
     </div>
@@ -90,7 +51,7 @@ function App() {
 
 function selectedFromUrl() { return new URLSearchParams(location.search).get('session'); }
 
-function Workspace({ onConnectionLost }) {
+function Workspace({ activeView, setActiveView, sidebarSessionsHost }) {
   const [sessionId, setSessionId] = useState(selectedFromUrl);
   const [connection, setConnection] = useState({ snapshot: null, message: 'Connecting to sessions…' });
   const [projects, setProjects] = useState({ items: null, message: 'Checking project availability…' });
@@ -165,10 +126,9 @@ function Workspace({ onConnectionLost }) {
         } catch { setConnection({ snapshot: null, message: 'Received an unreadable response from the session service.' }); }
       };
       socket.onerror = () => { if (active && socket === currentSocket) setConnection(previous => ({ ...previous, message: 'Session connection interrupted. Reconnecting…' })); };
-      socket.onclose = async () => {
+      socket.onclose = () => {
         if (!active || socket !== currentSocket) return;
         setConnection(previous => ({ ...previous, message: 'Disconnected. Reconnecting…' }));
-        const signedIn = await onConnectionLost(); if (!active || socket !== currentSocket || signedIn === false) return;
         retry = setTimeout(connect, Math.min(500 * 2 ** attempt++, 8_000));
       };
     }
@@ -179,27 +139,64 @@ function Workspace({ onConnectionLost }) {
     setConnection(previous => ({ ...previous, message: 'Connecting to sessions…' }));
     document.addEventListener('visibilitychange', reconnectWhenVisible); window.addEventListener('online', reconnectWhenVisible); connect();
     return () => { active = false; clearTimeout(retry); document.removeEventListener('visibilitychange', reconnectWhenVisible); window.removeEventListener('online', reconnectWhenVisible); currentSocket?.close(); };
-  }, [sessionId, onConnectionLost]);
-  function select(id) { const url = new URL(location.href); url.searchParams.set('session', id); history.pushState(null, '', url); setSessionId(id); }
+  }, [sessionId]);
+  function select(id) { const url = new URL(location.href); url.searchParams.set('session', id); history.pushState(null, '', url); setSessionId(id); setActiveView('sessions'); }
   const snapshot = connection.snapshot;
   const detail = snapshot?.selected?.session.id === sessionId ? snapshot.selected : null;
-  return <div className="workspace-content">
-    <section className="section-block" id="projects"><div className="section-heading"><div><span className="section-kicker">YOUR CODE</span><h2>Projects <span className="muted-count">{projects.items?.length ?? '—'}</span></h2></div><button className="outline-button" onClick={() => { setShowDirectoryForm(value => !value); setDirectoryError(''); }} disabled={!currentPath}><Icon name="plus" /> New directory</button></div>
-      <div className="path-bar"><span className="path-label">BROWSING</span><code>{currentPath ?? 'Loading safe location…'}</code>{currentPath && <button onClick={async () => { try { const response = await fetch(`${api}/projects/root`); if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`); const root = await response.json(); setCurrentPath(root.path); setSelectedProject(null); setRootError(''); } catch (failure) { setRootError(failure.message || 'Could not return to the root location.'); } }}>Home</button>}{currentPath && currentPath !== '/' && <button onClick={() => setCurrentPath(currentPath.replace(/\/[^/]+\/?$/, '') || '/')}>Up one level</button>}</div>
+  const sessionListProps = { snapshot, connection, sessionId, onSelect: select };
+  return <>
+    {sidebarSessionsHost && createPortal(<SessionList {...sessionListProps} variant="sidebar" />, sidebarSessionsHost)}
+    <div className={`workspace-content ${activeView === 'sessions' ? 'sessions-view' : 'management-view'}`}>
+    {activeView !== 'sessions' && <div className="workspace-tools">
+    {activeView === 'projects' && <section className="section-block" id="projects"><div className="section-heading"><div><span className="section-kicker">BROWSE HOST FOLDERS</span><h2>Projects <span className="muted-count">{projects.items?.length ?? '—'}</span></h2></div><button className="outline-button" onClick={() => { setShowDirectoryForm(value => !value); setDirectoryError(''); }} disabled={!currentPath}><Icon name="plus" /> New folder</button></div>
+      <p className="section-description">Open folders to browse. New folder creates a directory only; Git repositories are labeled and can be selected to manage worktrees.</p>
+      <div className="path-bar"><span className="path-label">CURRENT FOLDER</span><code>{currentPath ?? 'Loading safe location…'}</code>{currentPath && <button onClick={async () => { try { const response = await fetch(`${api}/projects/root`); if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`); const root = await response.json(); setCurrentPath(root.path); setSelectedProject(null); setRootError(''); } catch (failure) { setRootError(failure.message || 'Could not return to the root location.'); } }}>Home</button>}{currentPath && currentPath !== '/' && <button onClick={() => setCurrentPath(currentPath.replace(/\/[^/]+\/?$/, '') || '/')}>Parent folder</button>}</div>
       {rootError && <p className="action-error" role="alert">{rootError}</p>}
-      {showDirectoryForm && <form className="inline-create" onSubmit={createDirectory}><label htmlFor="directory-name">New directory name</label><input id="directory-name" value={directoryName} onChange={event => setDirectoryName(event.target.value)} required maxLength={120} placeholder="e.g. my-project" disabled={directoryPending} /><button className="primary-button" disabled={directoryPending || !directoryName.trim()}>{directoryPending ? 'Creating…' : 'Create directory'}</button>{directoryError && <p className="action-error" role="alert">{directoryError}</p>}</form>}
+      {showDirectoryForm && <form className="inline-create" onSubmit={createDirectory}><label htmlFor="directory-name">Folder name</label><input id="directory-name" value={directoryName} onChange={event => setDirectoryName(event.target.value)} required maxLength={120} placeholder="e.g. my-project" disabled={directoryPending} /><button className="primary-button" disabled={directoryPending || !directoryName.trim()}>{directoryPending ? 'Creating…' : 'Create folder'}</button>{directoryError && <p className="action-error" role="alert">{directoryError}</p>}</form>}
       {projects.items?.length ? <div className="project-grid">{projects.items.map(project => project.isGit
-        ? <ProjectCard key={project.path} project={project} selected={selectedProject?.path === project.path} onOpen={() => { setCurrentPath(project.path); setSelectedProject(project); }} onSelect={() => setSelectedProject(project)} onTerminal={() => setTerminalCwd(project.path)} />
-        : <DirectoryCard key={project.path} directory={project} onOpen={() => { setCurrentPath(project.path); setSelectedProject(null); }} onChoose={() => { setCurrentPath(project.path); setSelectedProject(null); }} />)}</div> : <div className="empty-panel"><div className="empty-graphic"><Icon name="folder" /><span>+</span></div><div><h3>{projects.items ? 'This directory is empty' : currentPath === null ? 'Finding a safe browse location' : 'Projects could not be loaded'}</h3><p>{projects.items ? 'Create a directory here or browse to an existing Git repository.' : projects.message || rootError || 'Loading the host-provided browse location…'}</p></div><button className="text-button" onClick={() => setListingVersion(value => value + 1)}>{projects.items ? 'Refresh listing' : 'Try again'} <Icon name="arrow" /></button></div>}
+        ? <ProjectCard key={project.path} project={project} selected={selectedProject?.path === project.path} onOpen={() => { setCurrentPath(project.path); setSelectedProject(project); }} onSelect={() => { setSelectedProject(project); setActiveView('worktrees'); }} onTerminal={() => setTerminalCwd(project.path)} />
+        : <DirectoryCard key={project.path} directory={project} onOpen={() => { setCurrentPath(project.path); setSelectedProject(null); }} />)}</div> : <div className="empty-panel"><div className="empty-graphic"><Icon name="folder" /><span>+</span></div><div><h3>{projects.items ? 'This folder is empty' : currentPath === null ? 'Finding a safe browse location' : 'Projects could not be loaded'}</h3><p>{projects.items ? 'Create a folder here or browse to an existing Git repository.' : projects.message || rootError || 'Loading the host-provided browse location…'}</p></div><button className="text-button" onClick={() => setListingVersion(value => value + 1)}>{projects.items ? 'Refresh listing' : 'Try again'} <Icon name="arrow" /></button></div>}
       {selectedProject && <div className="selected-repo"><span>SELECTED REPOSITORY</span><strong>{selectedProject.name}</strong><code>{selectedProject.path}</code></div>}
+    </section>}
+    {activeView === 'worktrees' && <div className="worktrees-view">
+      <label className="worktree-project-picker">Repository
+        <select value={selectedProject?.path ?? ''} onChange={event => setSelectedProject(projects.items?.find(project => project.path === event.target.value && project.isGit) ?? null)}>
+          <option value="">Choose a Git repository</option>
+          {projects.items?.filter(project => project.isGit).map(project => <option key={project.path} value={project.path}>{project.name}</option>)}
+        </select>
+      </label>
+      <WorktreeSection project={selectedProject} onOpenTerminal={setTerminalCwd} />
+    </div>}
+    {activeView !== 'sessions' && terminalCwd && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}><TerminalPanel cwd={terminalCwd} onClose={() => setTerminalCwd('')} /></React.Suspense>}
+    </div>}
+    {activeView === 'sessions' && <div className="conversation-workspace">
+    <section className="section-block sessions-block" id="sessions"><div className="section-heading"><div><span className="section-kicker">PICK UP WHERE YOU LEFT OFF</span><h2>Conversation <span className="live-tag"><span />LIVE</span></h2></div></div><p className="section-description">View session activity, send a prompt, or respond to a pending request. Actions are sent to the connected host.</p>
+      <div className="mobile-session-picker"><SessionList {...sessionListProps} variant="mobile" /></div>
+      <section className="conversation" aria-label="Conversation">{detail ? <><div className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><div className="conversation-head-actions"><button className="terminal-open-button" onClick={() => document.dispatchEvent(new CustomEvent('devkit-open-terminal', { detail: { cwd: detail.session.directory } }))}>Open terminal</button><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></div></div><div className="conversation-body">{detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}{detail.messages.filter(message => message.text).map(message => <article className={`message ${message.role === 'user' ? 'from-user' : ''}`} key={message.id}><div className="message-avatar">{message.role === 'user' ? 'Y' : 'O'}</div><div><h3>{message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{message.text}</p></div></article>)}</div><SessionComposer session={detail.session} /></> : <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{connection.message ? 'Your sessions are on the way' : snapshot?.selectionUnavailable ? 'This session is unavailable' : 'Select a session'}</h3><p>{connection.message ? 'We’ll show your recent OpenCode activity here once connected.' : 'Choose a session from the left sidebar to preview its conversation and current status.'}</p>{!connection.message && <span className="key-hint">Select a session <kbd>↵</kbd></span>}</div>}</section>
     </section>
-    <WorktreeSection project={selectedProject} onOpenTerminal={setTerminalCwd} />
-    {terminalCwd && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}><TerminalPanel cwd={terminalCwd} onClose={() => setTerminalCwd('')} /></React.Suspense>}
-    <section className="section-block sessions-block" id="sessions"><div className="section-heading"><div><span className="section-kicker">PICK UP WHERE YOU LEFT OFF</span><h2>Recent sessions <span className="live-tag"><span />LIVE</span></h2></div></div><p className="section-description">View session activity, send a prompt, or respond to a pending request. Actions are sent to the connected host.</p>
-      <div className="sessions-layout"><aside className="session-list" aria-label="Recent sessions"><div className="list-heading"><span>SESSIONS</span><span>{snapshot?.sessions?.length ?? '—'}</span></div>{connection.message && <div className="session-state" role="status"><span className={connection.message.includes('Connecting') || connection.message.includes('reconnecting') || connection.message.includes('Reconnecting') ? 'loading-spinner small' : 'status-ring'} />{connection.message}</div>}{snapshot?.sessions.length === 0 && <div className="list-empty">No sessions yet.<small>Start a session in OpenCode on your host.</small></div>}<ul>{snapshot?.sessions.map(session => <li key={session.id}><button className="session-button" aria-current={session.id === sessionId ? 'true' : undefined} onClick={() => select(session.id)}><span className={`session-status ${session.status === 'running' ? 'running' : ''}`} /><span className="session-info"><strong>{session.title || 'Untitled session'}</strong><small>{session.directory}</small><small className="session-status-label">{session.status}</small></span><span className="session-chevron">›</span></button></li>)}</ul></aside>
-        <section className="conversation" aria-label="Conversation">{detail ? <><div className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><div className="conversation-head-actions"><button className="terminal-open-button" onClick={() => document.dispatchEvent(new CustomEvent('devkit-open-terminal', { detail: { cwd: detail.session.directory } }))}>Open terminal</button><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></div></div><div className="conversation-body">{detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}{detail.messages.filter(message => message.text).map(message => <article className={`message ${message.role === 'user' ? 'from-user' : ''}`} key={message.id}><div className="message-avatar">{message.role === 'user' ? 'Y' : 'O'}</div><div><h3>{message.role === 'user' ? 'You' : 'OpenCode'}</h3><p>{message.text}</p></div></article>)}</div><SessionComposer session={detail.session} /></> : <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{connection.message ? 'Your sessions are on the way' : snapshot?.selectionUnavailable ? 'This session is unavailable' : 'Select a session'}</h3><p>{connection.message ? 'We’ll show your recent OpenCode activity here once connected.' : 'Choose a session to preview its conversation and current status.'}</p>{!connection.message && <span className="key-hint">Select a session <kbd>↵</kbd></span>}</div>}</section></div>
-    </section>
-  </div>;
+    </div>}
+    </div>
+  </>;
+}
+
+function SessionList({ snapshot, connection, sessionId, onSelect, variant }) {
+  const sessions = snapshot?.sessions ?? [];
+  return (
+    <aside className={`session-list session-list-${variant}`} aria-label="Recent sessions">
+      <div className="list-heading"><span>SESSIONS</span><span>{snapshot ? sessions.length : '—'}</span></div>
+      {connection.message && <div className="session-state" role="status"><span className={connection.message.toLowerCase().includes('connect') ? 'loading-spinner small' : 'status-ring'} />{connection.message}</div>}
+      {snapshot && sessions.length === 0 && <div className="list-empty">No sessions yet.<small>Start a session in OpenCode on your host.</small></div>}
+      <ul>{sessions.map(session => (
+        <li key={session.id}>
+          <button className="session-button" aria-current={session.id === sessionId ? 'true' : undefined} onClick={() => onSelect(session.id)}>
+            <span className={`session-status ${session.status === 'running' ? 'running' : ''}`} />
+            <span className="session-info"><strong>{session.title || 'Untitled session'}</strong><small>{session.directory}</small><small className="session-status-label">{session.status}</small></span>
+            <span className="session-chevron">›</span>
+          </button>
+        </li>
+      ))}</ul>
+    </aside>
+  );
 }
 
 function RequestAction({ request, sessionId }) {
@@ -285,12 +282,12 @@ function SessionComposer({ session }) {
   return <div className="composer-wrap"><form className="composer" onSubmit={sendPrompt}><label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label><textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows="2" disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} /><div className="composer-actions"><span>Enter to send <kbd>shift ↵</kbd> for a new line</span><div>{running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}<button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)}>{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button></div></div></form>{error && <p className="action-error composer-error" role="alert">{error}</p>}</div>;
 }
 
-function DirectoryCard({ directory, onOpen, onChoose }) {
-  return <article className="project-card directory-card"><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag">DIRECTORY</span></div><h3>{directory.name}</h3><p>{directory.path}</p><div className="project-meta"><button onClick={onOpen}>Browse inside <Icon name="arrow" /></button><button onClick={onChoose}>Use as location</button></div></article>;
+function DirectoryCard({ directory, onOpen }) {
+  return <article className="project-card directory-card"><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag">FOLDER</span></div><h3>{directory.name}</h3><p>{directory.path}</p><div className="project-meta"><button className="project-open" onClick={onOpen}>Open folder <Icon name="arrow" /></button></div></article>;
 }
 
 function ProjectCard({ project, selected, onOpen, onSelect, onTerminal }) {
-  return <article className={`project-card ${selected ? 'selected-project' : ''}`}><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag git-tag">GIT REPOSITORY</span></div><h3>{project.name}</h3><p>{project.path}</p><div className="project-meta"><button onClick={onOpen}>Open <Icon name="arrow" /></button><button className="project-open" onClick={onSelect}>{selected ? 'Worktrees' : 'View worktrees'} <Icon name="branch" /></button></div><button className="card-terminal-button" onClick={onTerminal}><Icon name="terminal" /> Terminal</button></article>;
+  return <article className={`project-card ${selected ? 'selected-project' : ''}`}><div className="project-card-top"><span className="project-icon"><Icon name="folder" /></span><span className="directory-tag git-tag">GIT REPOSITORY</span></div><h3>{project.name}</h3><p>{project.path}</p><div className="project-meta"><button onClick={onOpen}>Open folder <Icon name="arrow" /></button><button className="project-open" onClick={onSelect}>{selected ? 'Worktrees' : 'Manage worktrees'} <Icon name="branch" /></button></div><button className="card-terminal-button" onClick={onTerminal}><Icon name="terminal" /> Open terminal</button></article>;
 }
 
 function WorktreeSection({ project, onOpenTerminal }) {
