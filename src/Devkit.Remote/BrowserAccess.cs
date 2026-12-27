@@ -25,6 +25,9 @@ internal sealed class BrowserAccess
     internal static bool IsSameOrigin(HttpRequest request) =>
         string.Equals(request.Headers.Origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsSameOriginMutation(HttpRequest request) =>
+        !HttpMethods.IsPost(request.Method) || IsSameOrigin(request);
+
     internal static async Task<IResult> SignInAsync(HttpContext context, SignIn request, BrowserAccess access)
     {
         if (!IsSameOrigin(context.Request))

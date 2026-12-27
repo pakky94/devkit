@@ -1,0 +1,101 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Devkit.Remote;
+
+public static class SessionActionEndpoints
+{
+    public static void MapSessionActionEndpoints(this WebApplication app)
+    {
+        var api = app.MapGroup("/remote/v1/sessions")
+            .AddEndpointFilter(async (context, next) =>
+            {
+                var access = context.HttpContext.RequestServices.GetRequiredService<BrowserAccess>();
+                if (access.Find(context.HttpContext) is null) return Results.Unauthorized();
+                if (!BrowserAccess.IsSameOriginMutation(context.HttpContext.Request))
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return await next(context);
+            });
+
+        api.MapPost("/{sessionId}/prompt", async (string sessionId, PromptRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
+            string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 16_000
+                ? Results.BadRequest(new { error = "Prompt text must contain 1–16000 characters." })
+                : await Forward(adapter, sessionId, "prompt", HttpMethod.Post, new { text = request.Text }, token));
+
+        api.MapPost("/{sessionId}/interrupt", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
+            await Forward(adapter, sessionId, "interrupt", HttpMethod.Post, null, token));
+
+        api.MapPost("/{sessionId}/permission/{requestId}/reply", async (string sessionId, string requestId, PermissionReply request, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) || !ValidRequestId(requestId) ? Results.BadRequest(new { error = "Invalid session or request ID." }) :
+            request.Reply is not ("once" or "always" or "reject") ? Results.BadRequest(new { error = "Reply must be once, always, or reject." }) :
+            request.Message?.Length > 2000 ? Results.BadRequest(new { error = "Permission message must not exceed 2000 characters." }) :
+            await Forward(adapter, sessionId, $"permission/{Uri.EscapeDataString(requestId)}/reply", HttpMethod.Post, new { decision = request.Reply, message = request.Message }, token));
+
+        api.MapPost("/{sessionId}/question/{requestId}/reply", async (string sessionId, string requestId, QuestionReply request, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) || !ValidRequestId(requestId) ? Results.BadRequest(new { error = "Invalid session or request ID." }) :
+            request.Answer is null || request.Answer.Count is < 1 or > 64 || request.Answer.Keys.Any(key => !ValidAnswerKey(key)) ||
+            request.Answer.Values.Any(value => value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Array)) ||
+            request.Answer.Values.Sum(AnswerSize) > 4096
+                ? Results.BadRequest(new { error = "Answer must contain 1–64 safe field keys and at most 4096 characters." })
+                : await Forward(adapter, sessionId, $"form/{Uri.EscapeDataString(requestId)}/reply", HttpMethod.Post, new { answer = request.Answer }, token));
+    }
+
+    private static async Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token)
+    {
+        try
+        {
+            using var response = await adapter.SendActionAsync(sessionId, suffix, method, body, token);
+            var content = await response.Content.ReadAsStringAsync(token);
+            if (content.Length > 64 * 1024) return Results.Problem("OpenCode response exceeded the size limit.", statusCode: 502);
+            return Results.Content(content, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        {
+            return Results.Problem(statusCode: (int)error.StatusCode.Value, title: error.StatusCode == HttpStatusCode.Conflict ? "Request already resolved or session is busy." : "Session or request not found.");
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return Results.Problem("OpenCode rejected the request.", statusCode: (int)error.StatusCode.Value);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is { } status && (int)status is >= 400 and < 500)
+        {
+            return Results.Problem("OpenCode rejected the session action.", statusCode: (int)status);
+        }
+        catch (HttpRequestException error) when ((int?)error.StatusCode >= 500)
+        {
+            var status = error.StatusCode == HttpStatusCode.ServiceUnavailable
+                ? StatusCodes.Status503ServiceUnavailable
+                : StatusCodes.Status502BadGateway;
+            return Results.Problem("OpenCode failed while applying the session action.", statusCode: status);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("Could not reach OpenCode while applying the session action.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Results.Problem("OpenCode did not respond before the action timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+        }
+    }
+
+    private static bool ValidSessionId(string id) =>
+        id.Length is > 3 and <= 128 && id.StartsWith("ses", StringComparison.Ordinal) &&
+        id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+    private static bool ValidRequestId(string id) =>
+        id.Length is > 0 and <= 128 && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+    private static bool ValidAnswerKey(string key) =>
+        key.Length is > 0 and <= 128 && key.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.');
+    private static int AnswerSize(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString()?.Length ?? 0,
+        JsonValueKind.Array => value.EnumerateArray().Sum(AnswerSize),
+        JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => value.GetRawText().Length,
+        _ => int.MaxValue
+    };
+
+    public sealed record PromptRequest(string Text);
+    public sealed record PermissionReply(string Reply, string? Message = null);
+    public sealed record QuestionReply(Dictionary<string, JsonElement>? Answer);
+}

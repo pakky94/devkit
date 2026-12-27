@@ -5,6 +5,17 @@ namespace Devkit.Remote;
 
 internal sealed class OpenCodeAdapter(HttpClient http)
 {
+    internal async Task<HttpResponseMessage> SendActionAsync(string sessionId, string suffix, HttpMethod method, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, $"/api/session/{Uri.EscapeDataString(sessionId)}/{suffix}");
+        if (body is not null) request.Content = JsonContent.Create(body);
+        var response = await http.SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode) return response;
+        var status = response.StatusCode;
+        response.Dispose();
+        throw new HttpRequestException("OpenCode action failed.", null, status);
+    }
+
     internal async Task<SessionSnapshot> ReadAsync(string? selectedId, CancellationToken cancellationToken)
     {
         var recentTask = ReadDataAsync<NativeSession[]>("/api/session?limit=30&order=desc&archived=false", cancellationToken);
@@ -30,7 +41,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             await Task.WhenAll(messages, permissions, forms);
             var requests = (await permissions)
                 .Select(permission => new InputRequest(permission.Id, "permission", permission.Message ?? permission.Action, permission.Resources))
-                .Concat((await forms).Select(form => new InputRequest(form.Id, "question", form.Title, [])))
+                .Concat((await forms).Select(MapForm))
                 .ToArray();
             return new NativeDetails(session, (await messages).Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(), requests);
         }
@@ -60,18 +71,54 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         _ => null
     };
 
+    private static InputRequest MapForm(NativeForm form) =>
+        new(form.Id, "question", SafeText(form.Title, 2000) ?? "Question", [], MapFields(form.Fields));
+
+    private static QuestionField[] MapFields(NativeFormField[]? fields) =>
+        (fields ?? []).Take(64).Select(field =>
+        {
+            var type = SafeText(field.Type, 40) ?? "unknown";
+            return new QuestionField(
+                SafeText(field.Key, 128) ?? "",
+                type,
+                SafeText(field.Title, 2000),
+                SafeText(field.Description, 4000),
+                field.Required,
+                type == "multiselect",
+                field.Custom,
+                field.Hidden ?? false,
+                HasCondition(field.When),
+                (field.Options ?? []).Take(100)
+                    .Select(option => new QuestionOption(
+                        SafeText(option.Value, 500) ?? "",
+                        SafeText(option.Label, 1000) ?? "",
+                        SafeText(option.Description, 2000)))
+                    .ToArray());
+        }).ToArray();
+
+    private static string? SafeText(string? value, int maxLength) =>
+        value is null ? null : value.Length <= maxLength ? value : value[..maxLength];
+
+    private static bool HasCondition(JsonElement? value) =>
+        value is { } element && element.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
+        (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() > 0);
+
     private sealed record NativeResponse<T>(T Data);
     private sealed record NativeLocation(string Directory);
     private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome);
     private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content);
     private sealed record NativePart(string Type, string? Text);
     private sealed record NativePermission(string Id, string Action, string[] Resources, string? Message);
-    private sealed record NativeForm(string Id, string Title);
+    private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);
+    private sealed record NativeFormField(string Key, string Type, string? Title, string? Description, bool? Required, bool? Custom, NativeFormOption[]? Options, bool? Hidden, JsonElement? When);
+    private sealed record NativeFormOption(string Value, string Label, string? Description);
     private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests);
 }
 
 internal sealed record SessionEntry(string Id, string Title, string Directory, string Status);
 internal sealed record ChatMessage(string Id, string Role, string Text);
-internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources);
+internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
+internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);
+internal sealed record QuestionOption(string Value, string Label, string? Description);
 internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests);
 internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable);

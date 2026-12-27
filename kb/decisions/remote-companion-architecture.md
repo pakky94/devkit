@@ -1,6 +1,6 @@
 # Keep the remote companion in Devkit with its own protocol
 
-**Status:** Accepted for the first release. A read-only session prototype is implemented.
+**Status:** Accepted for the first release. Session transport and an initial terminal transport are implemented.
 
 ## Context
 
@@ -26,6 +26,8 @@ The remote companion’s first job is to continue a native OpenCode session acro
 
 Connect from a real phone browser to the Linux .NET host, attach to a turn started in the native OpenCode TUI, and recover the same session and approval state after the phone sleeps or loses its connection. Verify that a noisy terminal does not stall chat or approval handling and that the browser can reattach without replaying terminal input.
 
-The PTY backend is an open implementation choice. Validate reconnection on Linux and real phone browsers. If terminal output still delays chat or approvals with bounded buffering, test a separate terminal socket. Public connectivity is a later decision.
+Validate reconnection on Linux and real phone browsers. If terminal output still delays chat or approvals with bounded buffering, test a separate terminal socket. Public connectivity is a later decision.
+
+The Linux shell endpoint is a separate authenticated WebSocket and uses the `PtySharp` POSIX PTY library. The kernel PTY handles terminal sizing and SIGWINCH; sessions and bounded recent output remain in host memory, with disconnected shells expired after a grace period. Its Linux `libutil` import is resolved to the soname `libutil.so.1` by a package-assembly-scoped .NET resolver, requiring no host symlink changes.
 
 See the [remote companion requirements](../requirements/remote-companion.md) for first-release behavior.

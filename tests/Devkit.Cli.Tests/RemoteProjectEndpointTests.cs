@@ -1,0 +1,52 @@
+using Devkit.Remote;
+
+namespace Devkit.Cli.Tests;
+
+public sealed class RemoteProjectEndpointTests
+{
+    [Fact]
+    public void ParseWorktreesReturnsEveryPorcelainRecord()
+    {
+        const string output = """
+            worktree /projects/main
+            HEAD abcdef
+            branch refs/heads/main
+
+            worktree /projects/feature
+            HEAD 123456
+            branch refs/heads/feature
+
+            worktree /projects/detached
+            HEAD 999999
+            detached
+
+            """;
+
+        var worktrees = ProjectEndpoints.ParseWorktrees(output);
+
+        Assert.Collection(worktrees,
+            main => { Assert.Equal("/projects/main", main.Path); Assert.Equal("refs/heads/main", main.Branch); },
+            feature => { Assert.Equal("/projects/feature", feature.Path); Assert.Equal("refs/heads/feature", feature.Branch); },
+            detached => { Assert.Equal("/projects/detached", detached.Path); Assert.Null(detached.Branch); });
+    }
+
+    [Fact]
+    public void CreatingBranchStartsFromRepositoryHeadInsteadOfResolvingNewBranch()
+    {
+        var args = ProjectEndpoints.BuildWorktreeArguments(
+            new ProjectEndpoints.CreateWorktree("/repo", "feature-dir", "feature", CreateBranch: true),
+            "/repo/feature-dir");
+
+        Assert.Equal(["worktree", "add", "-b", "feature", "/repo/feature-dir"], args);
+    }
+
+    [Fact]
+    public void ExistingBranchIsPassedAsWorktreeStartPoint()
+    {
+        var args = ProjectEndpoints.BuildWorktreeArguments(
+            new ProjectEndpoints.CreateWorktree("/repo", "feature-dir", "feature", CreateBranch: false),
+            "/repo/feature-dir");
+
+        Assert.Equal(["worktree", "add", "/repo/feature-dir", "feature"], args);
+    }
+}

@@ -7,8 +7,16 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
-var webRoot = Environment.GetEnvironmentVariable("DEVKIT_REMOTE_WEB_ROOT") ?? "../Devkit.Remote.Web/dist";
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, WebRootPath = Path.GetFullPath(webRoot) });
+var configuredWebRoot = Environment.GetEnvironmentVariable("DEVKIT_REMOTE_WEB_ROOT");
+var webRootCandidates = new[]
+{
+    Path.Combine(Directory.GetCurrentDirectory(), "src", "Devkit.Remote.Web", "dist"),
+    Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Devkit.Remote.Web", "dist"))
+};
+var webRoot = configuredWebRoot is not null
+    ? Path.GetFullPath(configuredWebRoot)
+    : webRootCandidates.FirstOrDefault(Directory.Exists) ?? webRootCandidates[0];
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, WebRootPath = webRoot });
 var port = builder.Configuration.GetValue("DEVKIT_REMOTE_PORT", 5074);
 Uri openCodeUrl;
 string? openCodePassword;
@@ -24,7 +32,7 @@ catch (InvalidOperationException error)
 
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Limits.MaxRequestBodySize = 4096;
+    options.Limits.MaxRequestBodySize = 64 * 1024;
     options.ListenLocalhost(port);
 });
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -82,7 +90,7 @@ app.Use(async (context, next) =>
         return;
     }
     context.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+        "default-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers.CacheControl = "no-store";
     await next(context);
@@ -101,6 +109,9 @@ app.MapGet("/remote/v1/auth", (HttpContext context, BrowserAccess access) =>
 app.MapPost("/remote/v1/sign-in", BrowserAccess.SignInAsync).RequireRateLimiting("signin");
 app.MapPost("/remote/v1/sign-out", BrowserAccess.SignOutAsync);
 app.MapGet("/remote/v1/sessions", SessionSocket.RunAsync);
+app.MapProjectEndpoints();
+app.MapSessionActionEndpoints();
+app.MapTerminalSocket();
 
 var access = app.Services.GetRequiredService<BrowserAccess>();
 app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine($"Devkit Remote sign-in code: {access.Code}"));

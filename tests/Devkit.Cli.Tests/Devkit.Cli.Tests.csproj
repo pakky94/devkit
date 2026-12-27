@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Devkit.Cli/Devkit.csproj"
                       ReferenceOutputAssembly="false" OutputItemType="CliAssembly" />
+    <ProjectReference Include="../../src/Devkit.Remote/Devkit.Remote.csproj" />
     <None Include="../../toolkit/**/*" Link="cli/toolkit/%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

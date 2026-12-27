@@ -1,10 +1,16 @@
 # Remote coding companion
 
+## Use Devkit Remote as an OpenCode workspace
+
+The browser is a usable workspace for the host operator, not only a read-only session viewer. Its responsive interface presents projects, worktrees, sessions, and terminal access with clear connection and run state. The first supported harness is OpenCode.
+
+The operator can browse existing host directories, create a project directory, and create a Git worktree from a project repository. Selecting a project or worktree gives access to its OpenCode sessions and an interactive shell in that checkout. Creating a project directory does not silently initialize or modify a Git repository.
+
 ## Continue an existing OpenCode session
 
 The first release runs on a Linux host for one trusted operator. The operator can use a desktop or phone browser on a local or private network to find an existing OpenCode V2 session, including one started in the native TUI with a turn still running. The browser shows the same conversation, working directory, and run status. The operator can continue or interrupt the session without importing it, duplicating it, or changing its harness configuration.
 
-The browser shows pending permission requests and questions and lets the operator answer them. If a request has already been resolved in the TUI or on another device, the browser reconciles its state with the harness and does not apply the answer again.
+The browser shows pending permission requests and questions and lets the operator answer them. It can submit a prompt to continue a selected session and interrupt an active run. If a request has already been resolved in the TUI or on another device, the browser reconciles its state with the harness and does not apply the answer again; an unconfirmed action is not automatically repeated.
 
 When run as the user who owns the managed OpenCode service, the companion discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings.
 
@@ -26,4 +32,4 @@ The host requires an authenticated browser sign-in before exposing chat or termi
 
 After the core handoff and reconnect flow works, Jira setup is the first planned Devkit integration. It uses the companion’s existing sign-in while preserving the [Jira credential and checkout approval rules](jira-mcp.md).
 
-Additional harnesses, public connectivity, native apps, push notifications, shared team hosts, and worktree or pull-request management are outside the first release. See the [companion architecture decision](../decisions/remote-companion-architecture.md) for the boundaries intended to support later expansion.
+Additional harnesses, public connectivity, native apps, push notifications, shared team hosts, and pull-request management are outside the first release. See the [companion architecture decision](../decisions/remote-companion-architecture.md) for the boundaries intended to support later expansion.
