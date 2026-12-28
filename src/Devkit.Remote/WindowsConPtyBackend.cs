@@ -9,6 +9,7 @@ namespace Devkit.Remote;
 internal sealed class WindowsConPtyBackend : IPtyBackend
 {
     private const int ProcThreadAttributePseudoConsole = 0x00020016;
+    private const int StartfUseStdHandles = 0x00000100;
     private const uint ExtendedStartupInfoPresent = 0x00080000;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private readonly object _gate = new();
@@ -39,22 +40,18 @@ internal sealed class WindowsConPtyBackend : IPtyBackend
             attributeList = Marshal.AllocHGlobal(checked((int)attributeBytes));
             Check(InitializeProcThreadAttributeList(attributeList, 1, 0, ref attributeBytes));
             attributeListInitialized = true;
-            var pseudoConsolePointer = Marshal.AllocHGlobal(IntPtr.Size);
-            try
-            {
-                Marshal.WriteIntPtr(pseudoConsolePointer, _pseudoConsole);
-                Check(UpdateProcThreadAttribute(
-                    attributeList, 0, (IntPtr)ProcThreadAttributePseudoConsole,
-                    pseudoConsolePointer, (nuint)IntPtr.Size, IntPtr.Zero, IntPtr.Zero));
-            }
-            finally { Marshal.FreeHGlobal(pseudoConsolePointer); }
+            // This attribute takes the HPCON itself as its value.
+            Check(UpdateProcThreadAttribute(
+                attributeList, 0, (IntPtr)ProcThreadAttributePseudoConsole,
+                _pseudoConsole, (nuint)IntPtr.Size, IntPtr.Zero, IntPtr.Zero));
 
             var startup = new StartupInfoEx
             {
                 StartupInfo = new StartupInfo
                 {
                     Size = Marshal.SizeOf<StartupInfoEx>(),
-                    Flags = 0
+                    // Null standard handles let ConPTY supply them even when the host's I/O is redirected.
+                    Flags = StartfUseStdHandles
                 },
                 AttributeList = attributeList
             };
@@ -78,7 +75,7 @@ internal sealed class WindowsConPtyBackend : IPtyBackend
 
             _reader = new FileStream(new SafeFileHandle(outputRead, ownsHandle: true), FileAccess.Read, 4096, isAsync: false);
             outputRead = IntPtr.Zero;
-            _writer = new FileStream(new SafeFileHandle(inputWrite, ownsHandle: true), FileAccess.Write, 4096, isAsync: false);
+            _writer = new FileStream(new SafeFileHandle(inputWrite, ownsHandle: true), FileAccess.Write, bufferSize: 1, isAsync: false);
             inputWrite = IntPtr.Zero;
         }
         catch

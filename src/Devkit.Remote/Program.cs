@@ -33,8 +33,12 @@ if (!string.IsNullOrWhiteSpace(tlsBindAddress) || !string.IsNullOrWhiteSpace(tls
 
     try
     {
+        // Schannel needs a key container for the server certificate.
+        var storage = OperatingSystem.IsWindows()
+            ? X509KeyStorageFlags.UserKeySet
+            : X509KeyStorageFlags.EphemeralKeySet;
         tlsCertificate = X509CertificateLoader.LoadPkcs12FromFile(
-            tlsCertificatePath, tlsCertificatePassword, X509KeyStorageFlags.EphemeralKeySet);
+            tlsCertificatePath, tlsCertificatePassword, storage);
     }
     catch (CryptographicException)
     {
@@ -42,6 +46,7 @@ if (!string.IsNullOrWhiteSpace(tlsBindAddress) || !string.IsNullOrWhiteSpace(tls
         return 1;
     }
 }
+using var loadedTlsCertificate = tlsCertificate;
 var statePath = builder.Configuration["DEVKIT_REMOTE_STATE_PATH"];
 if (string.IsNullOrWhiteSpace(statePath))
 {

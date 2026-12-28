@@ -239,7 +239,13 @@ public sealed class RemoteClientEndToEndTests
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.DigitalSignature,
             critical: true));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        if (!OperatingSystem.IsWindows()) return certificate;
+
+        // Match the key-container-backed certificates used by Schannel in production.
+        using (certificate)
+            return X509CertificateLoader.LoadPkcs12(
+                certificate.Export(X509ContentType.Pkcs12), password: null, X509KeyStorageFlags.UserKeySet);
     }
 
     private static async Task<JsonElement> ReceiveJsonAsync(WebSocket socket, CancellationToken token)

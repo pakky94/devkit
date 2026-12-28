@@ -137,21 +137,24 @@ internal static class WorkspaceFilesEndpoints
         {
             using var parent = WindowsWorkspaceFileSystem.OpenParent(root, request.File!, out var leaf);
             if (parent is null || leaf is null) return InvalidPath();
-            using var existingPath = WindowsWorkspaceFileSystem.OpenPathAt(parent, leaf);
-            if (existingPath is not null && !WindowsWorkspaceFileSystem.IsRegularFile(existingPath))
-                return Results.UnprocessableEntity(new { error = "Only regular text files can be replaced." });
-            using var existing = existingPath is null ? null : WindowsWorkspaceFileSystem.OpenRegularFileAt(parent, leaf);
-            if (existingPath is not null && existing is null)
-                return Results.UnprocessableEntity(new { error = "File changed or could not be opened safely." });
-            if (existing is not null)
+            // Windows requires the destination's inspection handles to be closed before replacement.
+            using (var existingPath = WindowsWorkspaceFileSystem.OpenPathAt(parent, leaf))
             {
-                var old = await ReadBoundedAsync(existing, token);
-                if (old is null) return Results.UnprocessableEntity(new { error = "File exceeds the 1 MiB text limit." });
-                if (old.AsSpan().Contains((byte)0)) return Results.UnprocessableEntity(new { error = "File is binary." });
-                try { _ = StrictUtf8.GetString(old); }
-                catch (DecoderFallbackException) { return Results.UnprocessableEntity(new { error = "File is not valid UTF-8 text." }); }
+                if (existingPath is not null)
+                {
+                    if (!WindowsWorkspaceFileSystem.IsRegularFile(existingPath))
+                        return Results.UnprocessableEntity(new { error = "Only regular text files can be replaced." });
+                    using var existing = WindowsWorkspaceFileSystem.OpenRegularFileAt(parent, leaf);
+                    if (existing is null)
+                        return Results.UnprocessableEntity(new { error = "File changed or could not be opened safely." });
+                    var old = await ReadBoundedAsync(existing, token);
+                    if (old is null) return Results.UnprocessableEntity(new { error = "File exceeds the 1 MiB text limit." });
+                    if (old.AsSpan().Contains((byte)0)) return Results.UnprocessableEntity(new { error = "File is binary." });
+                    try { _ = StrictUtf8.GetString(old); }
+                    catch (DecoderFallbackException) { return Results.UnprocessableEntity(new { error = "File is not valid UTF-8 text." }); }
+                }
+                else if (WindowsWorkspaceFileSystem.DirectoryExistsAt(parent, leaf)) return InvalidPath();
             }
-            else if (WindowsWorkspaceFileSystem.DirectoryExistsAt(parent, leaf)) return InvalidPath();
 
             var bytes = StrictUtf8.GetBytes(request.Content!);
             if (!await WindowsWorkspaceFileSystem.WriteAtomicAsync(parent, leaf, bytes, token))

@@ -20,6 +20,8 @@ The local agent gives the browser a stable local boundary for multiple hosts and
 
 Cross-platform certificate-store behavior must still be verified on Windows and macOS. Mobile-native packaging, making a laptop agent available to a phone browser, relay account model, and settings-page proxy design remain open. Direct reachability or a user VPN is required initially; arbitrary-network connectivity waits for relay support.
 
+The host loads its configured PKCS#12 certificate into a temporary current-user key container on Windows because Schannel cannot use an ephemeral imported key for the TLS listener. Other platforms use an ephemeral key import. See [host startup](../../src/Devkit.Remote/Program.cs).
+
 ## Alternatives considered
 
 - **Browser connects directly to each host:** This preserves a simple server-hosted UI but leaves the browser to manage multiple origins and does not provide the intended local proxy boundary for future Devkit pages.

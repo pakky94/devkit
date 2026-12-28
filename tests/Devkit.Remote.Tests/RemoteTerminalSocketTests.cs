@@ -40,7 +40,7 @@ public sealed class RemoteTerminalSocketTests
         while (true)
         {
             int count;
-            try { count = await backend.Reader.ReadAsync(output, timeout.Token); }
+            try { count = await backend.Reader.ReadAsync(output, timeout.Token).AsTask().WaitAsync(timeout.Token); }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested) { break; }
             if (count == 0) break;
             captured.Write(output, 0, count);
@@ -187,14 +187,7 @@ public sealed class RemoteTerminalSocketTests
             true,
             timeout.Token);
         var expectedHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var homeOutput = await ReceiveUntilAsync(socket, frame =>
-            frame.TryGetProperty("data", out var data) && data.GetString()?.Contains(
-                $"devkit-home-check={expectedHome}", StringComparison.Ordinal) == true,
-            timeout.Token);
-        Assert.Contains(
-            $"devkit-home-check={expectedHome}",
-            homeOutput.GetProperty("data").GetString(),
-            StringComparison.Ordinal);
+        await ReceiveOutputAsync(socket, $"devkit-home-check={expectedHome}", timeout.Token);
 
         var markerCommand = OperatingSystem.IsWindows()
             ? "echo devkit-terminal-input-ok\r"
@@ -204,12 +197,24 @@ public sealed class RemoteTerminalSocketTests
             WebSocketMessageType.Text,
             true,
             timeout.Token);
-        var output = await ReceiveUntilAsync(socket, frame =>
-            frame.TryGetProperty("data", out var data) && data.GetString()?.Contains(
-                "devkit-terminal-input-ok", StringComparison.Ordinal) == true,
-            timeout.Token);
+        await ReceiveOutputAsync(socket, "devkit-terminal-input-ok", timeout.Token);
+    }
 
-        Assert.Contains("devkit-terminal-input-ok", output.GetProperty("data").GetString(), StringComparison.Ordinal);
+    private static async Task ReceiveOutputAsync(WebSocket socket, string expected, CancellationToken token)
+    {
+        var output = new StringBuilder();
+        try
+        {
+            await ReceiveUntilAsync(socket, frame =>
+            {
+                if (frame.TryGetProperty("data", out var data)) output.Append(data.GetString());
+                return output.ToString().Contains(expected, StringComparison.Ordinal);
+            }, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            Assert.Fail($"Terminal did not emit {expected}. Output: {JsonSerializer.Serialize(output.ToString())}");
+        }
     }
 
     private static async Task<JsonElement> ReceiveUntilAsync(

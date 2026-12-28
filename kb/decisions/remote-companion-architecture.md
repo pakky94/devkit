@@ -31,4 +31,6 @@ Validate reconnection on Linux and real phone browsers. If terminal output still
 
 The shell endpoint is a separate same-origin WebSocket and uses the `PtySharp` POSIX PTY library on Linux and macOS, and the Windows ConPTY API (Windows 10 version 1809/build 17763 or newer) on Windows. The OS PTY handles terminal sizing and resize notification; sessions and bounded recent output remain in host memory, with disconnected shells expired after a grace period. Its Linux `libutil` import is resolved to the soname `libutil.so.1` by a package-assembly-scoped .NET resolver, requiring no host symlink changes. The Windows backend uses anonymous pipes, a pseudoconsole, and an extended startup attribute; it terminates and reaps the child and closes native handles on disposal.
 
+On Windows, the child uses the pseudoconsole's standard handles even if the host runs with redirected input or output. This keeps interactive shell I/O on the terminal socket when the host runs under a launcher or test runner.
+
 See the [remote companion requirements](../requirements/remote-companion.md) for first-release behavior.
