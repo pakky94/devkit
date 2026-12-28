@@ -15,10 +15,38 @@ internal static class WorkspaceEndpoints
 
         api.MapGet("/registered-projects", GetProjectsAsync);
         api.MapGet("/workspace-sessions", SearchWorkspaceSessionsAsync);
+        api.MapPost("/workspace-sessions", CreateWorkspaceSessionAsync);
         api.MapPost("/registered-projects", RegisterProjectAsync);
         api.MapDelete("/registered-projects", UnregisterProject);
         api.MapGet("/workspace-layout", GetLayoutAsync);
         api.MapPut("/workspace-layout", SaveLayoutAsync);
+    }
+
+    private static async Task<IResult> CreateWorkspaceSessionAsync(
+        CreateWorkspaceSessionRequest request,
+        WorkspaceCatalog catalog,
+        OpenCodeAdapter adapter,
+        CancellationToken token)
+    {
+        var path = await ResolveWorkspacePathAsync(request.WorkspacePath, catalog, token);
+        if (path.Error is not null) return path.Error;
+        try
+        {
+            var session = await adapter.CreateWorkspaceSessionAsync(path.Path!, token);
+            return Results.Created($"/remote/v1/sessions/{Uri.EscapeDataString(session.Id)}", session);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("Could not create an OpenCode session for this workspace.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (JsonException)
+        {
+            return Results.Problem("OpenCode returned invalid created-session data.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Results.Problem("OpenCode did not respond before session creation timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+        }
     }
 
     private static async Task<IResult> GetProjectsAsync(WorkspaceCatalog catalog, CancellationToken token)
@@ -197,6 +225,7 @@ internal static class WorkspaceEndpoints
     private sealed record ProjectTreeItem(string Name, string Path, bool IsGit, WorkspaceTreeItem[] Workspaces);
     private sealed record WorkspaceTreeItem(string Path, string Name, string? Branch, bool IsMain);
     internal sealed record RegisterProjectRequest(string? Path);
+    internal sealed record CreateWorkspaceSessionRequest(string? WorkspacePath);
     internal sealed record WorkspaceLayoutRequest(
         string? WorkspacePath,
         WorkspaceWindowReference[]? Windows,

@@ -27,13 +27,16 @@ type Props = {
   onOpenSession: (id: string) => void;
   terminalCwd: string | null;
   onClearTerminal: (cwd: string | null) => void;
+  onCreateSession: (workspacePath: string) => Promise<SessionEntry>;
 };
 
-export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal }: Props) {
+export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession }: Props) {
   const [resumePaneId, setResumePaneId] = React.useState<string | null>(null);
   const [draggingWindowId, setDraggingWindowId] = React.useState<string | null>(null);
   const [dropTargetWindowId, setDropTargetWindowId] = React.useState<string | null>(null);
   const [dropTargetPaneId, setDropTargetPaneId] = React.useState<string | null>(null);
+  const [creating, setCreating] = React.useState(false);
+  const [createError, setCreateError] = React.useState('');
   function updateLayout(update: (layout: WorkspaceLayout) => WorkspaceLayout) {
     setLayout(current => current ? update(current) : current);
   }
@@ -58,6 +61,14 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     if (!resumePaneId) return;
     openSession(resumePaneId, session);
     setResumePaneId(null);
+  }
+  async function createSession(paneId: string) {
+    if (!workspacePath || creating) return;
+    setCreating(true);
+    setCreateError('');
+    try { openSession(paneId, await onCreateSession(workspacePath)); }
+    catch (error) { setCreateError(error instanceof Error ? error.message : 'Could not create session.'); }
+    finally { setCreating(false); }
   }
   function dropWindow(event: React.DragEvent, paneId: string, beforeWindowId: string | null = null) {
     event.preventDefault();
@@ -145,6 +156,9 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
             <button type="button" className="workspace-add-session" onClick={() => setResumePaneId(pane.id)}>
               <Icon name="search" /> Resume session
             </button>
+            <button type="button" className="workspace-add-session" disabled={creating} onClick={() => void createSession(pane.id)}>
+              <Icon name="plus" /> {creating ? 'Creating…' : 'New session'}
+            </button>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
             {pane.id === layout.panes[0]?.id && <div className="workspace-layout-actions">
               {layout.panes.length < 2
@@ -153,6 +167,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               {layout.panes.length === 2 && <input aria-label="Resize split panes" className="split-ratio" type="range" min="25" max="75" value={Math.round(layout.splitRatio * 100)} onChange={event => updateLayout(current => resizeWorkspaceSplit(current, Number(event.target.value) / 100))} />}
             </div>}
           </div>
+          {pane.id === layout.panes[0]?.id && createError && <p className="action-error" role="alert">{createError}</p>}
           <div className="workspace-window-content">
             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
             {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow session={sessions.find(item => item.id === activeWindow.sessionId)} sessionId={activeWindow.sessionId} />}

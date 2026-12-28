@@ -92,6 +92,26 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             page.Cursor?.Next);
     }
 
+    internal async Task<SessionEntry> CreateWorkspaceSessionAsync(string directory, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/session")
+        {
+            Content = JsonContent.Create(new { directory })
+        };
+        using var response = await http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<NativeResponse<NativeSession>>(cancellationToken)
+            ?? throw new JsonException("OpenCode did not return the created session.");
+        if (result.Data is null || string.IsNullOrWhiteSpace(result.Data.Id) ||
+            result.Data.Location is null || string.IsNullOrWhiteSpace(result.Data.Location.Directory) ||
+            !string.Equals(result.Data.Location.Directory, directory, StringComparison.Ordinal))
+            throw new JsonException("OpenCode returned an invalid created session.");
+        return new SessionEntry(result.Data.Id, result.Data.Title ?? "Untitled session",
+            result.Data.Location.Directory, result.Data.Outcome ?? "idle",
+            result.Data.Model is null ? null : new ModelSelection(result.Data.Model.Id, result.Data.Model.ProviderId, result.Data.Model.Variant),
+            result.Data.Agent);
+    }
+
     internal async Task<SessionComposerOptions?> ReadComposerOptionsAsync(string sessionId, CancellationToken cancellationToken)
     {
         NativeSession session;

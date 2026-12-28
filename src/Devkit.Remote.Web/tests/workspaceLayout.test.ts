@@ -19,6 +19,19 @@ const session: SessionEntry = {
 };
 
 describe('workspace layout operations', () => {
+  it('saves a newly-created workspace session as an explicitly-opened active tab', () => {
+    const created = { ...session, id: 'ses_created', title: 'Untitled session' };
+
+    const layout = openSessionInPane(createEmptyWorkspaceLayout(), 'pane-1', created);
+
+    expect(layout.windows).toEqual([expect.objectContaining({
+      id: 'session:ses_created',
+      sessionId: 'ses_created',
+      explicitlyOpened: true,
+    })]);
+    expect(layout.panes[0]?.activeWindowId).toBe('session:ses_created');
+  });
+
   it('opens sessions in a pane and moves existing tabs rather than duplicating them', () => {
     const empty = createEmptyWorkspaceLayout();
     const opened = openSessionInPane(empty, 'pane-1', session);

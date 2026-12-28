@@ -7,6 +7,65 @@ namespace Devkit.Remote.Tests;
 public sealed class WorkspaceSessionSearchTests
 {
     [Fact]
+    public async Task Creating_workspace_session_posts_directory_and_validates_matching_session()
+    {
+        var handler = new CreateHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        var session = await new OpenCodeAdapter(http).CreateWorkspaceSessionAsync(
+            "/repo with spaces", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpMethod.Post, handler.Method);
+        Assert.Equal("/api/session", handler.Path);
+        Assert.Contains("\"directory\":\"/repo with spaces\"", handler.Body);
+        Assert.Equal("ses_new", session.Id);
+        Assert.Equal("/repo with spaces", session.Directory);
+    }
+
+    [Fact]
+    public async Task Creating_workspace_session_rejects_response_for_another_directory()
+    {
+        using var http = new HttpClient(new CreateHandler(mismatch: true)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+            new OpenCodeAdapter(http).CreateWorkspaceSessionAsync("/repo", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("""{"data":{"id":"ses_new","location":null}}""")]
+    [InlineData("""{"data":{"id":"ses_new","location":{}}}""")]
+    [InlineData("""{"data":{"id":"ses_new","location":{"directory":null}}}""")]
+    public async Task Creating_workspace_session_rejects_missing_or_null_location_data(string json)
+    {
+        using var http = new HttpClient(new CreateHandler(json)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+            new OpenCodeAdapter(http).CreateWorkspaceSessionAsync("/repo", TestContext.Current.CancellationToken));
+    }
+
+    private sealed class CreateHandler(bool mismatch = false) : HttpMessageHandler
+    {
+        private readonly string? malformedJson = null;
+        internal CreateHandler(string malformedJson) : this() => this.malformedJson = malformedJson;
+        internal HttpMethod? Method { get; private set; }
+        internal string? Path { get; private set; }
+        internal string Body { get; private set; } = "";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Method = request.Method;
+            Path = request.RequestUri!.AbsolutePath;
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var directory = mismatch ? "/other" : "/repo with spaces";
+            return new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent(malformedJson ?? System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        data = new { id = "ses_new", title = "Untitled session", location = new { directory }, outcome = "idle" }
+                    }), Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
+    [Fact]
     public async Task Workspace_session_search_filters_by_directory_and_title_and_returns_cursor()
     {
         using var http = new HttpClient(new SearchHandler()) { BaseAddress = new Uri("http://127.0.0.1:49374") };

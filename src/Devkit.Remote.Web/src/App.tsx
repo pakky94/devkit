@@ -247,6 +247,22 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
       if (removeActiveWorkspace) writeSelection(null);
     }
   }
+  async function createWorkspaceSession(path: string): Promise<SessionEntry> {
+    const response = await fetch(`${api}/workspace-sessions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspacePath: path }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.error || `Could not create session (${response.status}).`);
+    }
+    const session = await response.json() as SessionEntry;
+    if (!session || typeof session.id !== 'string' || !session.id ||
+        typeof session.directory !== 'string' || session.directory !== path ||
+        typeof session.title !== 'string')
+      throw new Error('Session service returned an unexpected response.');
+    return session;
+  }
   const snapshot = connection.snapshot;
   const registeredPaths = new Set((registeredProjects.items ?? []).map(project => project.path));
   const sessionListProps = {
@@ -290,6 +306,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
         onOpenSession={id => { setSessionId(id); const url = new URL(location.href); if (workspacePath) url.searchParams.set('workspace', workspacePath); url.searchParams.set('session', id); history.replaceState(null, '', url); }}
         terminalCwd={terminalCwd}
         onClearTerminal={setTerminalCwd}
+        onCreateSession={createWorkspaceSession}
       />
     </div>}
     </div>
