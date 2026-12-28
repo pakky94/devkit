@@ -348,9 +348,11 @@ internal static partial class ProjectSetup
         var mcpModes = original.McpModes is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(original.McpModes, StringComparer.Ordinal);
-        if (includeOfficeImo && !mcpModes.ContainsKey(McpIntegrations.Name))
+        if (includeOfficeImo && (!mcpModes.ContainsKey(McpIntegrations.Name) ||
+            (mcpModes[McpIntegrations.Name] == "none" && !requestedMcpModes.ContainsKey(McpIntegrations.Name))))
             mcpModes[McpIntegrations.Name] = "direct";
-        if (includeJira && !mcpModes.ContainsKey(McpIntegrations.JiraName))
+        if (includeJira && (!mcpModes.ContainsKey(McpIntegrations.JiraName) ||
+            (mcpModes[McpIntegrations.JiraName] == "none" && !requestedMcpModes.ContainsKey(McpIntegrations.JiraName))))
             mcpModes[McpIntegrations.JiraName] = "direct";
         foreach (var (name, mode) in requestedMcpModes)
             mcpModes[name] = mode;
