@@ -34,7 +34,7 @@ Assistant tool calls are shown inline in collapsed-by-default details with their
 
 **Scenario:** Given the operator is at the latest message, when a new message arrives, the transcript follows it. Given the operator has scrolled into earlier history, when a new message arrives, their scroll position stays put. See the [transcript behavior tests](../../src/Devkit.Remote.Web/tests/sessionConversation.test.tsx) for verification.
 
-When run as the user who owns the managed OpenCode service, the companion discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings.
+When run as the user who owns the managed OpenCode service, the companion starts that service if it is stopped, then discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
 
 ## Recover after losing the connection
 
