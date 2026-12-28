@@ -113,6 +113,25 @@ internal static class Doctor
             }
         }
 
+        var officeImoMode = ProjectSetup.McpMode(root, McpIntegrations.Name);
+        if ((officeImoMode is "direct" or "codemode" or "both") &&
+            (McpIntegrations.IsProjectManaged(root) || officeImoMode is "codemode" or "both"))
+        {
+            try
+            {
+                if (McpIntegrations.ProjectRootsProblem(root) is { } problem)
+                {
+                    Report("ERROR", problem);
+                    problems++;
+                }
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or JsonException)
+            {
+                Report("ERROR", $"OfficeIMO folder settings are invalid: {error.Message}");
+                problems++;
+            }
+        }
+
         var kbSetting = FileTarget(root, KbSetting);
         if (File.Exists(kbSetting))
         {

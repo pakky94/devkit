@@ -22,6 +22,29 @@ public sealed class CliTests
         Assert.Contains(".agents/skills/kb-guide/SKILL.md: tracked file has local edits", diagnosed.Output);
     }
 
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("codemode")]
+    public async Task DoctorChecksEnabledOfficeImoRoots(string mode)
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode",
+            "--mcp", "officeimo", "--root", ".", "--mcp-mode", "officeimo", mode)).AssertExitCode(0);
+
+        var roots = Path.Combine(workspace.Root, ".devkit", "officeimo", "roots");
+        File.Delete(roots);
+        var missing = await workspace.Run(workspace.Root, "doctor");
+        missing.AssertExitCode(1);
+        Assert.Contains(".devkit/officeimo/roots: runtime folder list is missing", missing.Output);
+
+        (await workspace.Run(workspace.Root, "restore")).AssertExitCode(0);
+        await File.WriteAllTextAsync(roots, Path.Combine(workspace.Root, "wrong-folder") + "\n",
+            TestContext.Current.CancellationToken);
+        var misaligned = await workspace.Run(workspace.Root, "doctor");
+        misaligned.AssertExitCode(1);
+        Assert.Contains(".devkit/officeimo/roots: does not match the saved OfficeIMO folder choices", misaligned.Output);
+    }
+
     [Fact]
     public async Task InitPreviewsThenCreatesASearchableKb()
     {

@@ -198,6 +198,23 @@ internal static partial class McpIntegrations
     internal static string[] LegacyProjectFolders(string root) =>
         ReadIfPresent(FileTarget(root, RootsPath))?.Text.TrimEnd('\r', '\n').Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
+    internal static string? ProjectRootsProblem(string root)
+    {
+        var rootsFile = FileTarget(root, RootsPath);
+        if (!File.Exists(rootsFile))
+            return $"{RootsPath}: runtime folder list is missing; run devkit restore";
+
+        var (paths, _) = Read(GitCommonDirectory(root), Name);
+        if (paths is null)
+            return "OfficeIMO folder choices are missing from Git metadata; run devkit mcp install officeimo with the complete --root list";
+
+        var expected = ResolveFolders(paths, root);
+        var actual = LegacyProjectFolders(root);
+        return actual.SequenceEqual(expected, StringComparer.Ordinal)
+            ? null
+            : $"{RootsPath}: does not match the saved OfficeIMO folder choices; run devkit restore";
+    }
+
     internal static List<Change> PlanProjectInstall(string root, IReadOnlyList<string> folders, string commonDirectory, bool hasGit,
         IReadOnlyList<string> harnesses, bool registerDirect = true)
     {
