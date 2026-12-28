@@ -147,9 +147,10 @@ export function AgentWindow({ session, sessionId, error, children = [], children
         ? <article className={`message ${block.message.role === 'user' ? 'from-user' : ''}`} key={block.message.id}>
           <div className="message-avatar">{block.message.role === 'user' ? 'Y' : 'O'}</div>
           <div className="message-content"><h3>{block.message.role === 'user' ? 'You' : 'OpenCode'}</h3>
-            {block.message.kind === 'compaction'
-              ? <CompactionSummary text={block.message.text} />
-              : <MarkdownContent text={block.message.text} />}
+             {block.message.kind === 'compaction'
+               ? <CompactionSummary text={block.message.text} />
+               : <MarkdownContent text={block.message.text} />}
+             {block.message.images?.map((image, index) => <MessageImage key={`${image.name}-${index}`} image={image} role={block.message.role} />)}
           </div>
         </article>
         : <article className="message tool-group-message" key={`tools:${block.tools[0]?.key}`}>
@@ -165,6 +166,31 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined}
       subagentsControl={<SubagentsList subagents={subagents} unavailable={subagentsUnavailable} onOpenSession={onOpenSubagent} />} />}
   </div>;
+}
+
+function MessageImage({ image, role }: { image: { name: string; mime: string; url: string }; role: ChatMessage['role'] }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+  return <>
+    <button type="button" className={`message-image-button ${role === 'user' ? 'from-user' : 'from-agent'}`} aria-label={`View image ${image.name}`} onClick={() => setOpen(true)}>
+      <img src={image.url} alt={image.name} />
+    </button>
+    {open && <div className="image-preview-backdrop" onMouseDown={event => {
+      if (event.target === event.currentTarget) setOpen(false);
+    }}>
+      <section className="image-preview-dialog" role="dialog" aria-modal="true" aria-label={`Image preview: ${image.name}`}>
+        <header><span title={image.name}>{image.name}</span><button type="button" aria-label="Close image preview" onClick={() => setOpen(false)}>×</button></header>
+        <img src={image.url} alt={image.name} />
+      </section>
+    </div>}
+  </>;
 }
 
 function SubagentsList({ subagents, unavailable, onOpenSession }: { subagents: SessionEntry[]; unavailable: boolean; onOpenSession?: (session: SessionEntry) => void }) {

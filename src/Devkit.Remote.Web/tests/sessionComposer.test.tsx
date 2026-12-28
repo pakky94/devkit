@@ -11,6 +11,37 @@ afterEach(() => {
 });
 
 describe('session composer settings and usage', () => {
+  it('adds a pasted screenshot and sends it as an OpenCode file part', async () => {
+    let promptBody: Record<string, unknown> | undefined;
+    vi.stubGlobal('FileReader', class {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() { this.result = 'data:image/png;base64,AAAA'; this.onload?.(); }
+    });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/prompt')) promptBody = JSON.parse(String(init?.body));
+      return { ok: true, status: 200, json: async () => ({ models: [], agents: [] }) } as Response;
+    }));
+    render(<SessionComposer session={{ id: 'ses_image', title: 'Image', directory: '/repo', status: 'idle', model: null, agent: null }} />);
+    const textarea = screen.getByRole('textbox');
+    const screenshot = new File(['pixels'], 'shot.png', { type: 'image/png' });
+    fireEvent.paste(textarea, { clipboardData: {
+      files: [],
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => screenshot }],
+    } });
+    expect(await screen.findByText('shot.png')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Preview shot.png' }).querySelector('img') as HTMLImageElement).src).toContain('data:image/png;base64,AAAA');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview shot.png' }));
+    expect(screen.getByRole('dialog', { name: 'Image preview: shot.png' })).toBeTruthy();
+    expect((screen.getByRole('dialog', { name: 'Image preview: shot.png' }).querySelector('img') as HTMLImageElement).src).toContain('data:image/png;base64,AAAA');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Image preview: shot.png' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    await waitFor(() => expect(promptBody?.files).toEqual([{ uri: 'data:image/png;base64,AAAA', name: 'shot.png' }]));
+  });
+
   it.each([true, false])('updates model, agent, and thinking with explicit settings: %s', async (hasSettings) => {
     const options: SessionComposerOptions = {
       models: [

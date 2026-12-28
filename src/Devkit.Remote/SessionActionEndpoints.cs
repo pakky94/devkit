@@ -48,9 +48,14 @@ public static class SessionActionEndpoints
 
         api.MapPost("/{sessionId}/prompt", async (string sessionId, PromptRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
             !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
-            string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 16_000
-                ? Results.BadRequest(new { error = "Prompt text must contain 1–16000 characters." })
-                : await Forward(adapter, sessionId, "prompt", HttpMethod.Post, new { text = request.Text }, token));
+            string.IsNullOrWhiteSpace(request.Text) && (request.Files is null || request.Files.Count == 0) || request.Text?.Length > 16_000 ||
+            request.Files is { Count: > 10 } || request.Files?.Any(file =>
+                string.IsNullOrWhiteSpace(file.Uri) || file.Uri.Length > 20_000_000 ||
+                !file.Uri.StartsWith("data:", StringComparison.Ordinal) ||
+                file.Name is { Length: > 512 }) == true
+                ? Results.BadRequest(new { error = "Prompt must contain text or up to 10 valid attachments within size limits." })
+                : await Forward(adapter, sessionId, "prompt", HttpMethod.Post,
+                    new { text = request.Text ?? "", files = request.Files }, token));
 
         api.MapGet("/{sessionId}/composer-options", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
         {
@@ -213,7 +218,8 @@ public static class SessionActionEndpoints
         _ => int.MaxValue
     };
 
-    public sealed record PromptRequest(string Text);
+    public sealed record PromptRequest(string? Text, List<PromptFile>? Files = null);
+    public sealed record PromptFile(string Uri, string? Name = null);
     public sealed record ModelSelectionRequest(string Id, string ProviderId, string? Variant = null);
     private sealed record NativeModelSelection(
         string Id,

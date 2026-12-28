@@ -75,6 +75,7 @@ export interface ChatMessage {
   tools?: ToolInvocation[];
   kind?: 'compaction';
   usage?: TokenUsage | null;
+  images?: Array<{ name: string; mime: string; url: string }>;
 }
 
 export interface TokenUsage {

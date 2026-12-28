@@ -14,6 +14,33 @@ namespace Devkit.Remote.Tests;
 public sealed class RemoteSessionComposerTests
 {
     [Fact]
+    public async Task Prompt_forwards_file_attachments_using_the_OpenCode_files_schema()
+    {
+        var handler = new ComposerHandler([]);
+        using var openCode = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        await using var app = builder.Build();
+        app.MapSessionActionEndpoints();
+        var token = TestContext.Current.CancellationToken;
+        await app.StartAsync(token);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Origin", address);
+
+        using var response = await client.PostAsJsonAsync("/remote/v1/sessions/ses_example/prompt",
+            new { text = "describe this", files = new[] { new { uri = "data:image/png;base64,AAAA", name = "shot.png" } } }, token);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var body = JsonDocument.Parse(Assert.IsType<string>(handler.PromptBody));
+        Assert.Equal("describe this", body.RootElement.GetProperty("text").GetString());
+        var file = Assert.Single(body.RootElement.GetProperty("files").EnumerateArray());
+        Assert.Equal("data:image/png;base64,AAAA", file.GetProperty("uri").GetString());
+        Assert.Equal("shot.png", file.GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Composer_options_are_loaded_for_the_session_directory_and_hide_non_primary_agents()
     {
         var requests = new List<string>();
@@ -82,6 +109,7 @@ public sealed class RemoteSessionComposerTests
     private sealed class ComposerHandler(List<string> requests) : HttpMessageHandler
     {
         internal string? ModelSwitchBody { get; private set; }
+        internal string? PromptBody { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -90,6 +118,11 @@ public sealed class RemoteSessionComposerTests
             if (uri.AbsolutePath == "/api/session/ses_example/model")
             {
                 ModelSwitchBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (uri.AbsolutePath == "/api/session/ses_example/prompt")
+            {
+                PromptBody = await request.Content!.ReadAsStringAsync(cancellationToken);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
             var json = uri.AbsolutePath switch

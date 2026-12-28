@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
@@ -8,6 +8,19 @@ type Props = {
   latestUsage?: TokenUsage;
   subagentsControl?: ReactNode;
 };
+type Attachment = { name: string; mime: string; url: string; kind: 'image' | 'file' };
+
+async function readAttachment(file: File): Promise<Attachment> {
+  const mime = file.type || 'application/octet-stream';
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.readAsDataURL(file);
+  });
+  const kind = mime.startsWith('image/') ? 'image' : 'file';
+  return { name: file.name || 'pasted-image', mime, url, kind };
+}
 
 function modelKey(model: Pick<ModelOption, 'id' | 'providerId'> | { id: string; providerId: string } | null | undefined) {
   return model ? JSON.stringify([model.providerId, model.id]) : '';
@@ -21,6 +34,8 @@ function formatTokens(value: number) {
 
 export function SessionComposer({ session, latestUsage, subagentsControl }: Props) {
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [preview, setPreview] = useState<Attachment | null>(null);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [options, setOptions] = useState<SessionComposerOptions | null>(null);
@@ -30,6 +45,8 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
   const [agentOverride, setAgentOverride] = useState('');
   const [variantOverride, setVariantOverride] = useState<string | null>(null);
   const usageId = useId();
+  const previewId = useId();
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,14 +109,24 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
 
   async function sendPrompt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const prompt = text.trim(); if (!prompt || pending) return;
+    const prompt = text.trim(); if ((!prompt && !attachments.length) || pending) return;
     setPending('prompt'); setError('');
     try {
-      const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt }) });
+      const files = attachments.map(attachment => ({ uri: attachment.url, name: attachment.name }));
+      const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt, files }) });
       if (!response.ok) throw new Error(`Could not send prompt (${response.status}).`);
       setText('');
+      setAttachments([]);
     } catch (failure) { setError(errorMessage(failure, 'Could not send prompt.')); }
     finally { setPending(''); }
+  }
+
+  async function addFiles(files: FileList | File[]) {
+    try {
+      const next = await Promise.all(Array.from(files).map(readAttachment));
+      setAttachments(current => [...current, ...next].slice(0, 10));
+      setError('');
+    } catch (failure) { setError(errorMessage(failure, 'Could not add attachment.')); }
   }
 
   async function interrupt() {
@@ -145,14 +172,47 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
   }
 
   const running = String(session.status).toLowerCase() === 'running';
+  function clipboardImages(clipboard: DataTransfer): File[] {
+    const fromItems = Array.from(clipboard.items ?? [])
+      .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+      .map(item => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    const files = Array.from(clipboard.files ?? []).filter(file => file.type.startsWith('image/'));
+    return [...new Map([...fromItems, ...files].map(file => [`${file.name}:${file.size}:${file.type}`, file])).values()];
+  }
+
+  useEffect(() => {
+    if (!preview) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setPreview(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [preview]);
+
   return <div className="composer-wrap">
     <form className="composer" onSubmit={sendPrompt}>
       <div className="composer-input">
         <label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label>
-        <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        <div className="composer-entry" onPaste={event => {
+          const files = clipboardImages(event.clipboardData);
+          if (files.length) { event.preventDefault(); void addFiles(files); }
+        }} onDragOver={event => event.preventDefault()} onDrop={event => {
+          event.preventDefault();
+          void addFiles(event.dataTransfer.files);
+        }}>
+          {attachments.length > 0 && <div className="composer-attachments">{attachments.map((attachment, index) => <div className="composer-attachment" key={`${attachment.name}-${index}`}>
+            {attachment.kind === 'image' ? <button type="button" className="composer-image-preview" aria-label={`Preview ${attachment.name}`} aria-haspopup="dialog" aria-controls={previewId} onClick={() => setPreview(attachment)}><img src={attachment.url} alt="" /><span aria-hidden="true">⌕</span></button> : <span aria-hidden="true">▤</span>}
+            <span title={attachment.name}>{attachment.name}</span>
+            <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index))}>×</button>
+          </div>)}</div>}
+          <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        </div>
         <div className="composer-send-controls">
+          <input ref={picker} className="sr-only" type="file" multiple onChange={event => { if (event.target.files) void addFiles(event.target.files); event.target.value = ''; }} />
+          <button type="button" className="composer-attach-button" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()} disabled={Boolean(pending)}>＋</button>
           {running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}
-          <button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
+          <button className="send-button" type="submit" disabled={(!text.trim() && !attachments.length) || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
         </div>
       </div>
       <div className="composer-toolbar">
@@ -202,6 +262,14 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
           </div>
       </div>
     </div>
+    {preview && <div className="image-preview-backdrop" onMouseDown={event => {
+      if (event.target === event.currentTarget) setPreview(null);
+    }}>
+      <section id={previewId} className="image-preview-dialog" role="dialog" aria-modal="true" aria-label={`Image preview: ${preview.name}`}>
+        <header><span title={preview.name}>{preview.name}</span><button type="button" aria-label="Close image preview" onClick={() => setPreview(null)}>×</button></header>
+        <img src={preview.url} alt={preview.name} />
+      </section>
+    </div>}
     {error && <p className="action-error composer-error" role="alert">{error}</p>}
   </div>;
 }

@@ -266,7 +266,15 @@ internal sealed class OpenCodeAdapter(HttpClient http)
 
     private static ChatMessage? MapMessage(NativeMessage message) => message.Type switch
     {
-        "user" when message.Text is not null => new(message.Id, "user", message.Text),
+        "user" => new(
+            message.Id,
+            "user",
+            message.Text ?? string.Join("\n\n", (message.Content ?? []).Where(part => part.Type == "text").Select(part => part.Text)),
+            Images: (message.Files ?? [])
+                .Where(file => file.Mime?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true &&
+                    !string.IsNullOrWhiteSpace(file.Data))
+                .Select(file => new ChatImage(file.Name ?? "Image", file.Mime!, $"data:{file.Mime};base64,{file.Data}"))
+                .ToArray()),
         "assistant" when message.Content is not null => new(
             message.Id,
             "assistant",
@@ -341,7 +349,8 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeSessionCursor(string? Previous, string? Next);
     private sealed record NativeLocation(string Directory);
     private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome, NativeModelRef? Model, string? Agent, string? ParentId);
-    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary, NativeTokenUsage? Tokens);
+    private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary, NativeTokenUsage? Tokens, NativeFile[]? Files);
+    private sealed record NativeFile(string? Data, string? Mime, string? Name);
     private sealed record NativeTokenUsage(long Input, long Output, long Reasoning, NativeCacheTokens Cache);
     private sealed record NativeCacheTokens(long Read, long Write);
     private sealed record NativeModelRef(string Id, string ProviderId, string? Variant);
@@ -356,7 +365,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeContextWindow(long Measured, long Limit);
     private sealed record NativeContextCache(NativeContextCacheTokens? Last);
     private sealed record NativeContextCacheTokens(long Input, long CacheRead, long CacheWrite);
-    private sealed record NativePart(string Type, string? Text, string? Id, string? Name, NativeToolState? State);
+    private sealed record NativePart(string Type, string? Text, string? Id, string? Name, NativeToolState? State, string? Mime, string? Url);
     private sealed record NativeToolState(string? Status, JsonElement? Input, NativeToolContent[]? Content, JsonElement? Error);
     private sealed record NativeToolContent(string Type, string? Text);
     private sealed record NativePermission(string Id, string Action, string[] Resources, string? Message);
@@ -375,7 +384,8 @@ internal sealed record SessionEntry(
     string? Agent = null,
     string? ParentId = null);
 internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
-internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null, TokenUsage? Usage = null);
+internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null, TokenUsage? Usage = null, ChatImage[]? Images = null);
+internal sealed record ChatImage(string Name, string Mime, string Url);
 internal sealed record TokenUsage(long Input, long Output, long Reasoning, long CacheRead, long CacheWrite);
 internal sealed record ModelSelection(string Id, string ProviderId, string? Variant = null);
 internal sealed record ModelOption(string Id, string ModelId, string ProviderId, string Name, long ContextLimit, string[] Variants);

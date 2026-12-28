@@ -63,6 +63,7 @@ public sealed class RemoteBrowserSecurityTests
         var policy = BrowserSecurityHeaders.ContentSecurityPolicy;
 
         Assert.Contains("style-src 'self' 'unsafe-inline'", policy, StringComparison.Ordinal);
+        Assert.Contains("img-src 'self' data:", policy, StringComparison.Ordinal);
         Assert.Contains("default-src 'self'", policy, StringComparison.Ordinal);
         Assert.DoesNotContain("script-src 'unsafe-inline'", policy, StringComparison.Ordinal);
     }
