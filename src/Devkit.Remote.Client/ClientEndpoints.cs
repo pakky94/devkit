@@ -27,7 +27,7 @@ public static class ClientEndpoints
             catch (Exception error) when (error is CryptographicException or UnauthorizedAccessException or IOException)
             { return Results.Problem("The OS certificate store could not persist the client credential.", statusCode: 503); }
         });
-        app.MapDelete("/client/v1/hosts/{id}", (string id, HostRegistry registry, ClientCertificateVault vault) =>
+        app.MapDelete("/client/v1/hosts/{id}", (string id, HostRegistry registry, IClientCertificateVault vault) =>
         {
             var host = registry.Find(id);
             if (host is null) return Results.NotFound();

@@ -11,8 +11,8 @@ namespace Devkit.Remote.Client;
 public sealed class RemoteClient
 {
     private readonly HostRegistry _registry;
-    private readonly ClientCertificateVault _vault;
-    public RemoteClient(HostRegistry registry, ClientCertificateVault vault)
+    private readonly IClientCertificateVault _vault;
+    public RemoteClient(HostRegistry registry, IClientCertificateVault vault)
     {
         _registry = registry; _vault = vault;
     }
@@ -113,9 +113,17 @@ public sealed class RemoteClient
         var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         var up = Pump(downstream, socket, cts.Token);
         var down = Pump(socket, downstream, cts.Token);
-        await Task.WhenAny(up, down);
-        cts.Cancel();
-        try { await Task.WhenAll(up, down); } catch (OperationCanceledException) { }
+        try
+        {
+            var completed = await Task.WhenAny(up, down);
+            if (completed.IsFaulted || completed.IsCanceled)
+                cts.Cancel();
+            await Task.WhenAll(up, down);
+        }
+        finally
+        {
+            cts.Cancel();
+        }
     }
     private static async Task Pump(WebSocket source, WebSocket target, CancellationToken ct)
     {

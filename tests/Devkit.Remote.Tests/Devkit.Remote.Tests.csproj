@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Devkit.Remote/Devkit.Remote.csproj" />
+    <ProjectReference Include="../../src/Devkit.Remote.Client/Devkit.Remote.Client.csproj" />
   </ItemGroup>
 </Project>

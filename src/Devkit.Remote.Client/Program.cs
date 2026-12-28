@@ -28,7 +28,7 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Listen(IPAddress.IPv6Loopback, port);
 });
 builder.Services.AddSingleton(new HostRegistry(statePath));
-builder.Services.AddSingleton<ClientCertificateVault>();
+builder.Services.AddSingleton<IClientCertificateVault, ClientCertificateVault>();
 builder.Services.AddSingleton<RemoteClient>();
 var app = builder.Build();
 app.Use(async (context, next) =>

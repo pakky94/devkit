@@ -4,7 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace Devkit.Remote.Client;
 
 /// <summary>Persists private credentials in the OS current-user personal certificate store.</summary>
-public sealed class ClientCertificateVault
+public sealed class ClientCertificateVault : IClientCertificateVault
 {
     private const string FriendlyName = "Devkit Remote client";
 
