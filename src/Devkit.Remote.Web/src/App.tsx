@@ -263,7 +263,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
     });
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
-      throw new Error(detail.error || `Could not create session (${response.status}).`);
+      throw new Error(detail?.error || detail?.detail || `Could not create session (${response.status}).`);
     }
     const session = await response.json() as SessionEntry;
     if (!session || typeof session.id !== 'string' || !session.id ||

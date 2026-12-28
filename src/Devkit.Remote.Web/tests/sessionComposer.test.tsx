@@ -1,22 +1,25 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionComposer } from '../src/SessionComposer';
 import type { SessionEntry, SessionComposerOptions } from '../src/types';
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
 describe('session composer settings and usage', () => {
-  it('updates sticky model, agent, and thinking settings on the session', async () => {
+  it.each([true, false])('updates model, agent, and thinking with explicit settings: %s', async (hasSettings) => {
     const options: SessionComposerOptions = {
       models: [
         { id: 'vendor/model-a', modelId: 'model-a', providerId: 'vendor', name: 'Model A', contextLimit: 100_000, variants: ['low', 'high'] },
         { id: 'vendor/model-b', modelId: 'model-b', providerId: 'vendor', name: 'Model B', contextLimit: 200_000, variants: [] },
       ],
       agents: [{ id: 'build', name: 'Build', mode: 'primary', description: null }, { id: 'plan', name: 'Plan', mode: 'primary', description: null }],
+      defaultModel: { id: 'vendor/model-a', providerId: 'vendor' },
+      defaultAgent: 'build',
     };
     const calls: Array<{ url: string; body: unknown }> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -35,12 +38,14 @@ describe('session composer settings and usage', () => {
       title: 'Settings',
       directory: '/repo',
       status: 'idle',
-      model: { id: 'vendor/model-a', providerId: 'vendor', variant: 'low' },
-      agent: 'build',
+      model: hasSettings ? { id: 'vendor/model-a', providerId: 'vendor', variant: 'low' } : null,
+      agent: hasSettings ? 'build' : null,
     };
     render(<SessionComposer session={session} latestUsage={{ input: 20_000, output: 500, reasoning: 50, cacheRead: 10_000, cacheWrite: 300 }} />);
 
     await screen.findByRole('option', { name: 'Model B' });
+    expect((screen.getByLabelText('Session model') as HTMLSelectElement).selectedOptions[0].text).toBe('Model A');
+    expect((screen.getByLabelText('Session agent') as HTMLSelectElement).selectedOptions[0].text).toBe('Build');
     expect(screen.getByText('Context 40%')).toBeTruthy();
     const usage = document.querySelector('.composer-usage');
     expect(usage?.hasAttribute('open')).toBe(false);

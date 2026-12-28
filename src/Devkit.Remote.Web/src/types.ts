@@ -55,6 +55,8 @@ export interface AgentOption {
 export interface SessionComposerOptions {
   models: ModelOption[];
   agents: AgentOption[];
+  defaultModel?: ModelSelection | null;
+  defaultAgent?: string | null;
 }
 
 export interface SessionContextUsage {

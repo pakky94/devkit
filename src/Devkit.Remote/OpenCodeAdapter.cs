@@ -133,7 +133,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/session")
         {
-            Content = JsonContent.Create(new { directory })
+            Content = JsonContent.Create(new { location = new { directory } })
         };
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -164,7 +164,13 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         var location = "?location%5Bdirectory%5D=" + Uri.EscapeDataString(session.Location.Directory);
         var modelsTask = ReadDataAsync<NativeModel[]>("/api/model" + location, cancellationToken);
         var agentsTask = ReadDataAsync<NativeAgent[]>("/api/agent" + location, cancellationToken);
-        await Task.WhenAll(modelsTask, agentsTask);
+        var defaultModelTask = session.Model is null
+            ? ReadOptionalAsync<NativeResponse<NativeModelRef?>>("/api/model/default" + location, cancellationToken)
+            : Task.FromResult<NativeResponse<NativeModelRef?>?>(null);
+        var configTask = session.Agent is null
+            ? ReadOptionalAsync<NativeConfigEntry[]>("/api/config" + location, cancellationToken)
+            : Task.FromResult<NativeConfigEntry[]?>(null);
+        await Task.WhenAll(modelsTask, agentsTask, defaultModelTask, configTask);
 
         var models = (await modelsTask)
             .Where(model => model.Enabled)
@@ -180,7 +186,35 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             .Where(agent => !agent.Hidden && agent.Mode is "primary" or "all")
             .Select(agent => new AgentOption(agent.Id, agent.Name, agent.Mode, agent.Description))
             .ToArray();
-        return new SessionComposerOptions(models, agents);
+        var defaultModel = (await defaultModelTask)?.Data;
+        var config = await configTask;
+        // OpenCode returns config entries in merge order. The last configured agent wins.
+        var configuredAgent = config?.LastOrDefault(entry => entry.Info?.DefaultAgent is not null)?.Info?.DefaultAgent;
+        var defaultAgent = config is null ? null :
+            agents.FirstOrDefault(agent => agent.Id == configuredAgent) ??
+            agents.FirstOrDefault(agent => agent.Id == "build") ??
+            agents.FirstOrDefault();
+        return new SessionComposerOptions(models, agents,
+            defaultModel is null ? null : new ModelSelection(defaultModel.Id, defaultModel.ProviderId, defaultModel.Variant),
+            defaultAgent?.Id);
+    }
+
+    private async Task<T?> ReadOptionalAsync<T>(string path, CancellationToken cancellationToken) where T : class
+    {
+        try
+        {
+            using var response = await http.GetAsync(path, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     internal async Task<SessionContextUsage?> ReadContextUsageAsync(string sessionId, CancellationToken cancellationToken)
@@ -317,6 +351,9 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeModelLimit(long Context);
     private sealed record NativeModelVariant(string Id);
     private sealed record NativeAgent(string Id, string Name, string Mode, string? Description, bool Hidden);
+    private sealed record NativeConfigEntry(NativeConfigInfo? Info);
+    private sealed record NativeConfigInfo(
+        [property: System.Text.Json.Serialization.JsonPropertyName("default_agent")] string? DefaultAgent);
     private sealed record NativeContextUsage(NativeContextWindow? Window, NativeContextCache? Cache);
     private sealed record NativeContextWindow(long Measured, long Limit);
     private sealed record NativeContextCache(NativeContextCacheTokens? Last);
@@ -344,7 +381,7 @@ internal sealed record TokenUsage(long Input, long Output, long Reasoning, long 
 internal sealed record ModelSelection(string Id, string ProviderId, string? Variant = null);
 internal sealed record ModelOption(string Id, string ModelId, string ProviderId, string Name, long ContextLimit, string[] Variants);
 internal sealed record AgentOption(string Id, string Name, string Mode, string? Description);
-internal sealed record SessionComposerOptions(ModelOption[] Models, AgentOption[] Agents);
+internal sealed record SessionComposerOptions(ModelOption[] Models, AgentOption[] Agents, ModelSelection? DefaultModel, string? DefaultAgent);
 internal sealed record SessionContextUsage(long Measured, long Limit, long CacheInput, long CacheRead, long CacheWrite);
 internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
 internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);

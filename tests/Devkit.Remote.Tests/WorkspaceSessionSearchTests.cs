@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Devkit.Remote;
 
 namespace Devkit.Remote.Tests;
@@ -7,7 +8,7 @@ namespace Devkit.Remote.Tests;
 public sealed class WorkspaceSessionSearchTests
 {
     [Fact]
-    public async Task Creating_workspace_session_posts_directory_and_validates_matching_session()
+    public async Task Creating_workspace_session_posts_location_and_validates_matching_session()
     {
         var handler = new CreateHandler();
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
@@ -16,7 +17,9 @@ public sealed class WorkspaceSessionSearchTests
 
         Assert.Equal(HttpMethod.Post, handler.Method);
         Assert.Equal("/api/session", handler.Path);
-        Assert.Contains("\"directory\":\"/repo with spaces\"", handler.Body);
+        Assert.Equal("", handler.Query);
+        using var body = JsonDocument.Parse(handler.Body);
+        Assert.Equal("/repo with spaces", body.RootElement.GetProperty("location").GetProperty("directory").GetString());
         Assert.Equal("ses_new", session.Id);
         Assert.Equal("/repo with spaces", session.Directory);
     }
@@ -25,7 +28,7 @@ public sealed class WorkspaceSessionSearchTests
     public async Task Creating_workspace_session_rejects_response_for_another_directory()
     {
         using var http = new HttpClient(new CreateHandler(mismatch: true)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+        await Assert.ThrowsAsync<JsonException>(() =>
             new OpenCodeAdapter(http).CreateWorkspaceSessionAsync("/repo", TestContext.Current.CancellationToken));
     }
 
@@ -37,7 +40,7 @@ public sealed class WorkspaceSessionSearchTests
     {
         using var http = new HttpClient(new CreateHandler(json)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
 
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+        await Assert.ThrowsAsync<JsonException>(() =>
             new OpenCodeAdapter(http).CreateWorkspaceSessionAsync("/repo", TestContext.Current.CancellationToken));
     }
 
@@ -47,17 +50,19 @@ public sealed class WorkspaceSessionSearchTests
         internal CreateHandler(string malformedJson) : this() => this.malformedJson = malformedJson;
         internal HttpMethod? Method { get; private set; }
         internal string? Path { get; private set; }
+        internal string? Query { get; private set; }
         internal string Body { get; private set; } = "";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Method = request.Method;
             Path = request.RequestUri!.AbsolutePath;
+            Query = request.RequestUri.Query;
             Body = await request.Content!.ReadAsStringAsync(cancellationToken);
             var directory = mismatch ? "/other" : "/repo with spaces";
-            return new HttpResponseMessage(HttpStatusCode.Created)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(malformedJson ?? System.Text.Json.JsonSerializer.Serialize(new
+                Content = new StringContent(malformedJson ?? JsonSerializer.Serialize(new
                     {
                         data = new { id = "ses_new", title = "Untitled session", location = new { directory }, outcome = "idle" }
                     }), Encoding.UTF8, "application/json")

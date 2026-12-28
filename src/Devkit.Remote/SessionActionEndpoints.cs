@@ -100,7 +100,7 @@ public static class SessionActionEndpoints
             request.Variant is not null && !ValidOptionId(request.Variant)
                 ? Results.BadRequest(new { error = "Model, provider, or variant selection is invalid." })
                 : await Forward(adapter, sessionId, "model", HttpMethod.Post,
-                    new { model = new { id = request.Id, providerID = request.ProviderId, variant = request.Variant } }, token));
+                     new { model = new NativeModelSelection(request.Id, request.ProviderId, request.Variant) }, token));
 
         api.MapPost("/{sessionId}/agent", async (string sessionId, AgentSelectionRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
             !ValidSessionId(sessionId) || !ValidOptionId(request.Agent)
@@ -158,6 +158,8 @@ public static class SessionActionEndpoints
         try
         {
             using var response = await adapter.SendActionAsync(sessionId, suffix, method, body, token);
+            if (response.StatusCode == HttpStatusCode.NoContent)
+                return Results.NoContent();
             var content = await response.Content.ReadAsStringAsync(token);
             if (content.Length > 64 * 1024) return Results.Problem("OpenCode response exceeded the size limit.", statusCode: 502);
             return Results.Content(content, response.Content.Headers.ContentType?.ToString() ?? "application/json", statusCode: (int)response.StatusCode);
@@ -210,6 +212,10 @@ public static class SessionActionEndpoints
 
     public sealed record PromptRequest(string Text);
     public sealed record ModelSelectionRequest(string Id, string ProviderId, string? Variant = null);
+    private sealed record NativeModelSelection(
+        string Id,
+        [property: System.Text.Json.Serialization.JsonPropertyName("providerID")] string ProviderId,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Variant);
     public sealed record AgentSelectionRequest(string Agent);
     public sealed record PermissionReply(string Reply, string? Message = null);
     public sealed record QuestionReply(Dictionary<string, JsonElement>? Answer);

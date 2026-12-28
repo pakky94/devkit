@@ -74,11 +74,16 @@ export function SessionComposer({ session, latestUsage }: Props) {
     };
   }, [session.id]);
 
-  const selectedModelKey = modelOverride || modelKey(session.model);
-  const selectedAgent = agentOverride || session.agent || '';
+  const effectiveModel = session.model ?? options?.defaultModel;
+  const selectedModelKey = modelOverride || modelKey(effectiveModel);
+  const selectedAgent = agentOverride || session.agent || options?.defaultAgent || '';
   const selectedModel = useMemo(() => (options?.models ?? []).find(model => modelKey(model) === selectedModelKey), [options, selectedModelKey]);
+  const modelPlaceholder = optionsError ? 'Models unavailable' : !options ? 'Loading models…' :
+    options.models?.length ? 'Default model unavailable' : 'No models available';
+  const agentPlaceholder = optionsError ? 'Agents unavailable' : !options ? 'Loading agents…' :
+    options.agents?.length ? 'Default agent unavailable' : 'No agents available';
   const variants = selectedModel?.variants ?? [];
-  const variant = variantOverride ?? session.model?.variant ?? '';
+  const variant = variantOverride ?? effectiveModel?.variant ?? '';
   const contextLimit = context?.limit || selectedModel?.contextLimit || 0;
   const measured = context?.measured ?? 0;
   const usagePercent = context && context.limit > 0 ? Math.min(100, Math.round(measured / context.limit * 100)) : null;
@@ -144,13 +149,13 @@ export function SessionComposer({ session, latestUsage }: Props) {
       <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       <div className="composer-toolbar">
         <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={Boolean(pending) || !options?.models?.length}>
-          {!options?.models?.length ? <option value="">{optionsError ? 'Models unavailable' : 'No models available'}</option> : !session.model && <option value="">OpenCode default</option>}
-          {session.model && !(options?.models ?? []).some(model => modelKey(model) === modelKey(session.model)) && <option value={modelKey(session.model)}>{session.model.id}</option>}
+          {!selectedModelKey && <option value="">{modelPlaceholder}</option>}
+          {effectiveModel && !selectedModel && <option value={selectedModelKey}>{effectiveModel.id}</option>}
           {options?.models?.map(model => <option value={modelKey(model)} key={modelKey(model)}>{model.name}</option>)}
         </select></label>
         <label className="composer-control"><span>Agent</span><select aria-label="Session agent" title="Session agent" value={selectedAgent} onChange={event => void changeAgent(event.target.value)} disabled={Boolean(pending) || !options?.agents?.length}>
-          {!options?.agents?.length ? <option value="">{optionsError ? 'Agents unavailable' : 'No agents available'}</option> : !session.agent && <option value="">OpenCode default</option>}
-          {session.agent && !(options?.agents ?? []).some(agent => agent.id === session.agent) && <option value={session.agent}>{session.agent}</option>}
+          {!selectedAgent && <option value="">{agentPlaceholder}</option>}
+          {selectedAgent && !(options?.agents ?? []).some(agent => agent.id === selectedAgent) && <option value={selectedAgent}>{selectedAgent}</option>}
           {options?.agents?.map(agent => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
         </select></label>
         {variants.length > 0 && <label className="composer-control"><span>Thinking</span><select aria-label="Thinking level" title="Thinking level" value={variant} onChange={event => void changeModel(selectedModelKey, event.target.value)} disabled={Boolean(pending)}>
