@@ -354,9 +354,6 @@ textarea.workspace-tool-code { width: 100%; resize: none; tab-size: 4; }
 .subagent-list-body .subagent-open > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-list-body .subagent-open:hover { border-color: #bdcfba; background: #f7faf6; text-decoration: none; }
 .history-loader { display: flex; align-items: center; justify-content: center; min-height: 31px; gap: 10px; padding: 2px 8px 10px; }
-.history-loader button { padding: 5px 10px; border: 1px solid #dfe7dd; border-radius: 5px; color: #647d66; background: #f8faf7; font-size: 9px; }
-.history-loader button:hover:not(:disabled) { border-color: #b7cbb4; background: #edf4eb; }
-.history-loader button:disabled { opacity: .65; }
 .history-loader span { color: #a24942; font-size: 9px; }
 .message-content { min-width: 0; flex: 1; }
 .message.from-user { flex-direction: row-reverse; }

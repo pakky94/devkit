@@ -84,7 +84,7 @@ export function AgentWindow({ session, sessionId, error, children = [], children
     return () => { active = false; clearTimeout(retry); socket?.close(); };
   }, [sessionId]);
 
-  async function loadOlderMessages() {
+  async function loadOlderMessages(preserveScroll = true) {
     if (!sessionId || !historyCursor || loadingOlder.current) return;
     loadingOlder.current = true;
     setHistoryLoading(true);
@@ -96,10 +96,10 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       const page = await response.json() as SessionMessagePage;
       if (!response.ok) throw new Error((page as unknown as { error?: string }).error || `Could not load older messages (${response.status}).`);
       const body = bodyRef.current;
-      if (body) scrollAnchor.current = { height: body.scrollHeight, top: body.scrollTop };
+      if (preserveScroll && body) scrollAnchor.current = { height: body.scrollHeight, top: body.scrollTop };
       historyHasLoadedOlder.current = true;
       setOlderMessages(current => prependDistinctMessages(current, page.messages));
-      setHistoryCursor(page.olderCursor);
+      setHistoryCursor(page.olderCursor === historyCursor && page.messages.length === 0 ? null : page.olderCursor);
     } catch (failure) {
       setHistoryError(errorMessage(failure, 'Could not load older messages.'));
     } finally {
@@ -121,10 +121,12 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       body.scrollTop = body.scrollHeight;
       initialScrollSession.current = sessionId ?? null;
       shouldFollowBottom.current = true;
-      return;
+    } else if (shouldFollowBottom.current) {
+      body.scrollTop = body.scrollHeight;
     }
-    if (shouldFollowBottom.current) body.scrollTop = body.scrollHeight;
-  }, [detail, olderMessages, sessionId]);
+    if (historyCursor && !historyError && body.scrollHeight <= body.clientHeight + 70)
+      void loadOlderMessages(false);
+  }, [detail, olderMessages, sessionId, historyCursor, historyError]);
 
   const activeSession = detail?.session ?? session;
   if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
@@ -135,11 +137,11 @@ export function AgentWindow({ session, sessionId, error, children = [], children
     <div className="conversation-body" ref={bodyRef} onScroll={event => {
       const body = event.currentTarget;
       shouldFollowBottom.current = body.scrollHeight - body.clientHeight - body.scrollTop <= LATEST_MESSAGE_SCROLL_TOLERANCE;
-      if (initialScrollSession.current === sessionId && body.scrollHeight > body.clientHeight + 70 && body.scrollTop < 70) {
+      if (initialScrollSession.current === sessionId && body.scrollTop < 70) {
         void loadOlderMessages();
       }
     }}>
-      {(historyCursor || historyLoading) && <div className="history-loader"><button type="button" onClick={() => void loadOlderMessages()} disabled={historyLoading}>{historyLoading ? 'Loading older messages…' : 'Load older messages'}</button>{historyError && <span role="alert">{historyError}</span>}</div>}
+      {(historyLoading || historyError) && <div className="history-loader">{historyLoading && <span role="status">Loading older messages…</span>}{historyError && <span role="alert">{historyError}</span>}</div>}
       {detail.requests?.map(request => readOnly
         ? <section className="action-request read-only-request" key={request.id}><span className="action-kind">{request.kind}</span><h3>{request.title}</h3><p>This request can only be answered from the parent session.</p></section>
         : <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}

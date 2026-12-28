@@ -25,6 +25,8 @@ class MockWebSocket {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
   MockWebSocket.instances = [];
 });
 
@@ -66,7 +68,7 @@ describe('session transcript history', () => {
     expect(queryByRole('button', { name: /Subagents/ })).toBeNull();
   });
 
-  it('does not request older pages until the transcript is scrolled back', async () => {
+  it('automatically fills a short initial transcript with older messages', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
       ok: true,
       json: async () => ({ messages: [], olderCursor: null }),
@@ -74,6 +76,10 @@ describe('session transcript history', () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('fetch', fetchMock);
     const session: SessionEntry = { id: 'ses_one', title: 'Session', directory: '/repo', status: 'idle' };
+    Object.defineProperties(HTMLElement.prototype, {
+      scrollHeight: { configurable: true, get: () => 250 },
+      clientHeight: { configurable: true, get: () => 600 },
+    });
     const { container } = render(<AgentWindow session={session} sessionId={session.id} />);
     const snapshot: SessionSnapshot = {
       sessions: [session],
@@ -82,17 +88,31 @@ describe('session transcript history', () => {
     };
 
     act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/messages?'))).toBe(false);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=older-page'))).toBe(true));
+    expect(container.querySelector('.history-loader button')).toBeNull();
+  });
 
-    const body = container.querySelector('.conversation-body');
-    expect(body).not.toBeNull();
-    Object.defineProperties(body!, {
-      scrollHeight: { configurable: true, value: 1000 },
-      clientHeight: { configurable: true, value: 400 },
-      scrollTop: { configurable: true, writable: true, value: 0 },
+  it('loads older messages when scrolling to the top of an overflowing transcript', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
+      ok: true,
+      json: async () => ({ messages: [], olderCursor: null }),
+    }) as Response);
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('fetch', fetchMock);
+    const session: SessionEntry = { id: 'ses_scrolled', title: 'Session', directory: '/repo', status: 'idle' };
+    Object.defineProperties(HTMLElement.prototype, {
+      scrollHeight: { configurable: true, get: () => 1000 },
+      clientHeight: { configurable: true, get: () => 400 },
     });
-    fireEvent.scroll(body!);
-
+    const { container } = render(<AgentWindow session={session} sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [], requests: [], olderCursor: 'older-page' },
+    }));
+    const body = container.querySelector('.conversation-body')!;
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/messages?'))).toBe(false);
+    body.scrollTop = 0;
+    fireEvent.scroll(body);
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=older-page'))).toBe(true));
   });
 
