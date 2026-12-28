@@ -320,6 +320,9 @@ internal static class WorkspaceFilesEndpoints
         if ((flags & OpenDirectoryFlag) != 0) result |= 0x100000;
         if ((flags & OpenNoFollow) != 0) result |= 0x100;
         if ((flags & OpenNonBlock) != 0) result |= 4;
+        // Darwin's O_SYMLINK opens the link itself, which is the closest
+        // equivalent to Linux O_PATH for handle-relative type inspection.
+        if ((flags & OpenPath) != 0) result |= 0x200000;
         return result;
     }
     private static int RenameAt(SafeFileHandle parent, string oldPath, string newPath) => renameat(parent.DangerousGetHandle().ToInt32(), oldPath, parent.DangerousGetHandle().ToInt32(), newPath);

@@ -17,7 +17,8 @@ public sealed class ClientCertificateVault : IClientCertificateVault
         // Store APIs on Windows and macOS persist an imported key more consistently than
         // a key still attached to the temporary ECDsa instance used by CreateSelfSigned.
         using var certificate = X509CertificateLoader.LoadPkcs12(
-            created.Export(X509ContentType.Pkcs12), password: null, X509KeyStorageFlags.PersistKeySet);
+            created.Export(X509ContentType.Pkcs12), password: null,
+            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
         using var store = OpenStore();
         return AddAndVerify(store, certificate);
     }

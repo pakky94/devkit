@@ -26,7 +26,7 @@ public sealed class ClientTests
     }
 
     [Fact]
-    public void Host_handler_explicitly_selects_the_stored_client_certificate_and_keeps_pin_validation()
+    public void Host_handler_offers_the_stored_client_certificate_and_keeps_pin_validation()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=devkit-handler-test", key, HashAlgorithmName.SHA256);
@@ -37,10 +37,9 @@ public sealed class ClientTests
         using var handler = RemoteClient.CreateHandler(certificate, fingerprint);
 
         Assert.Same(certificate, handler.SslOptions.ClientCertificates![0]);
-        Assert.Same(certificate,
-            handler.SslOptions.LocalCertificateSelectionCallback!(
-                null!, "host.test", handler.SslOptions.ClientCertificates!,
-                certificate, []));
+        Assert.Null(handler.SslOptions.LocalCertificateSelectionCallback);
+        Assert.Contains(certificate,
+            handler.SslOptions.ClientCertificates!.Cast<X509Certificate2>());
         Assert.True(handler.SslOptions.RemoteCertificateValidationCallback!(
             null!, certificate, null, System.Net.Security.SslPolicyErrors.None));
         Assert.False(handler.SslOptions.RemoteCertificateValidationCallback!(

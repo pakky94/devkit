@@ -30,7 +30,7 @@ internal sealed class WindowsConPtyBackend : IPtyBackend
         {
             Check(CreatePipe(out inputRead, out inputWrite, IntPtr.Zero, 0));
             Check(CreatePipe(out outputRead, out outputWrite, IntPtr.Zero, 0));
-            Check(CreatePseudoConsole(new Coord(24, 80), inputRead, outputWrite, 0, out _pseudoConsole));
+            Check(CreatePseudoConsole(new Coord(80, 24), inputRead, outputWrite, 0, out _pseudoConsole));
             CloseHandle(inputRead); inputRead = IntPtr.Zero;
             CloseHandle(outputWrite); outputWrite = IntPtr.Zero;
 

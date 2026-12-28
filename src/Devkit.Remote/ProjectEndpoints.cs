@@ -79,8 +79,9 @@ internal static class ProjectEndpoints
     {
             var worktrees = new List<WorktreeInfo>();
             string? path = null, branch = null;
-            foreach (var line in output.Split('\n'))
+            foreach (var rawLine in output.Split('\n'))
             {
+                var line = rawLine.TrimEnd('\r');
                 if (line.StartsWith("worktree ", StringComparison.Ordinal)) path = line[9..].Trim();
                 else if (line.StartsWith("branch ", StringComparison.Ordinal)) branch = line[7..].Trim();
                 else if (line.Length == 0) { if (path is not null) worktrees.Add(new WorktreeInfo(path, branch)); path = branch = null; }

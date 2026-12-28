@@ -68,7 +68,6 @@ public sealed class RemoteClient
         var pin = HostAddress.NormalizeFingerprint(fingerprint);
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
         handler.SslOptions.ClientCertificates = new X509CertificateCollection { clientCertificate };
-        handler.SslOptions.LocalCertificateSelectionCallback = (_, _, _, _, _) => clientCertificate;
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
             certificate is not null && string.Equals(Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData())), pin, StringComparison.Ordinal);
         return handler;
