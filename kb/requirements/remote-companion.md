@@ -46,7 +46,7 @@ A browser disconnect does not cancel an agent run. On reconnect, the browser rec
 
 ## Reattach to an interactive shell
 
-The operator can open the host user's configured interactive shell in the active session’s checkout, type commands, and resize the terminal. The shell uses the configured executable, interactive startup files, and host environment (including the home directory and user tool configuration paths), and is separate from the agent’s tool output. If the browser disconnects while the shell is still running, the operator can reattach to that same shell and recover its current display and available scrollback without replaying prior input. Shell survival across a host or process restart is outside the first release.
+The operator can open the host user's configured interactive shell in the active session’s checkout, type commands, and resize the terminal. Linux and macOS use PtySharp POSIX PTYs; Windows 10 version 1809 (build 17763) and newer uses ConPTY. Other platforms return an actionable `501 Not Implemented` response for terminal requests. The shell uses the configured executable, interactive startup files, and host environment (including the home directory and user tool configuration paths), and is separate from the agent’s tool output. If the browser disconnects while the shell is still running, the operator can reattach to that same shell and recover its current display and available scrollback without replaying prior input. Shell survival across a host or process restart is outside the first release.
 
 ## Keep the first release local-only
 

@@ -7,11 +7,12 @@ using System.Text.Json;
 using System.Threading.Channels;
 using PtySharp;
 using PtySharp.Linux;
+using PtySharp.macOS;
 
 namespace Devkit.Remote;
 
 /// <summary>
-/// Linux shell WebSocket transport. Wire contract: connect to /remote/v1/terminal?cwd=&lt;absolute-directory&gt;
+/// Interactive shell WebSocket transport. Wire contract: connect to /remote/v1/terminal?cwd=&lt;absolute-directory&gt;
 /// with devkit.remote.v1. First client frame must be {"type":"attach","id":"..."}; omit id to create a shell.
 /// Server sends {"type":"attached","id":"..."} and {"type":"output","data":"..."}.
 /// Subsequent client frames are {"type":"input","data":"..."} or {"type":"resize","cols":N,"rows":N}.
@@ -33,7 +34,8 @@ internal static class TerminalSocket
     {
         endpoints.ServiceProvider.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.Register(Shutdown);
-        return endpoints.MapGet("/remote/v1/terminal", RunAsync);
+        return endpoints.MapGet("/remote/v1/terminal", (HttpContext context, IHostApplicationLifetime host) =>
+            RunAsync(context, host, TerminalPlatform.IsSupported));
     }
 
     private static void Shutdown()
@@ -44,7 +46,16 @@ internal static class TerminalSocket
 
     internal static string ResolveShellExecutable(string? configuredShell)
     {
-        if (OperatingSystem.IsLinux() && !string.IsNullOrWhiteSpace(configuredShell))
+        if (OperatingSystem.IsWindows())
+            return ResolveWindowsShellExecutable(
+                configuredShell,
+                Environment.GetEnvironmentVariable("PATH") ?? "",
+                Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD",
+                Environment.GetEnvironmentVariable("COMSPEC"),
+                Environment.GetFolderPath(Environment.SpecialFolder.System));
+
+        var fallback = OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/bash";
+        if (!string.IsNullOrWhiteSpace(configuredShell))
         {
             var path = configuredShell.Trim();
             if (Path.IsPathFullyQualified(path) && File.Exists(path))
@@ -59,11 +70,45 @@ internal static class TerminalSocket
                 catch (UnauthorizedAccessException) { }
             }
         }
-        return "/bin/bash";
+        return fallback;
     }
 
-    internal static async Task RunAsync(HttpContext context, IHostApplicationLifetime host)
+    internal static string ResolveWindowsShellExecutable(
+        string? configuredShell, string path, string pathExtensions, string? commandProcessor, string systemDirectory)
     {
+        var fallback = !string.IsNullOrWhiteSpace(commandProcessor) && File.Exists(commandProcessor)
+            ? commandProcessor
+            : Path.Combine(systemDirectory, "cmd.exe");
+        if (string.IsNullOrWhiteSpace(configuredShell)) return fallback;
+        var requested = configuredShell.Trim();
+        if (Path.IsPathFullyQualified(requested)) return File.Exists(requested) ? requested : fallback;
+        var extensions = Path.HasExtension(requested)
+            ? new[] { "" }
+            : pathExtensions.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var extension in extensions)
+            {
+                var candidate = Path.Combine(directory, requested + extension);
+                if (File.Exists(candidate)) return candidate;
+            }
+        return fallback;
+    }
+
+    internal static Task RunAsync(HttpContext context, IHostApplicationLifetime host) =>
+        RunAsync(context, host, TerminalPlatform.IsSupported);
+
+    internal static async Task RunAsync(HttpContext context, IHostApplicationLifetime host, bool terminalSupported)
+    {
+        if (!terminalSupported)
+        {
+            context.Response.StatusCode = StatusCodes.Status501NotImplemented;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                error = "Interactive terminals are not supported on this platform. Use a Linux, macOS, or Windows 10 version 1809 (build 17763) or later host."
+            });
+            return;
+        }
+
         if (!context.WebSockets.IsWebSocketRequest ||
             !context.WebSockets.WebSocketRequestedProtocols.Contains(Protocol) ||
             !BrowserOrigin.IsSameOrigin(context.Request))
@@ -73,14 +118,13 @@ internal static class TerminalSocket
         }
 
         var cwd = context.Request.Query["cwd"].ToString();
-        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(cwd) ||
+        if (string.IsNullOrWhiteSpace(cwd) ||
             !Path.IsPathFullyQualified(cwd) || !Directory.Exists(cwd))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
         cwd = Path.GetFullPath(cwd);
-
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, host.ApplicationStopping);
         using var socket = await context.WebSockets.AcceptWebSocketAsync(Protocol);
         Shell? shell = null;
@@ -218,7 +262,7 @@ internal static class TerminalSocket
 
     private sealed class Shell : IDisposable
     {
-        private readonly PtySession<LinuxPtySyscalls> _pty;
+        private readonly IPtyBackend _pty;
         private readonly object _gate = new();
         private readonly StringBuilder _recent = new();
         private readonly Channel<string> _output = Channel.CreateBounded<string>(
@@ -231,7 +275,7 @@ internal static class TerminalSocket
         internal string Cwd { get; }
         internal bool Exited { get; private set; }
 
-        private Shell(string cwd, PtySession<LinuxPtySyscalls> pty, Action<Shell> onExit)
+        private Shell(string cwd, IPtyBackend pty, Action<Shell> onExit)
         {
             Cwd = cwd;
             _onExit = onExit;
@@ -244,9 +288,14 @@ internal static class TerminalSocket
         internal static async Task<Shell> CreateAsync(string cwd, Action<Shell> onExit, CancellationToken token)
         {
             PtyNativeLibraryResolver.EnsureInitialized();
+            token.ThrowIfCancellationRequested();
             var shell = ResolveShellExecutable(Environment.GetEnvironmentVariable("SHELL"));
-            var pty = new PtySession<LinuxPtySyscalls>(
-                shell, ["-i"], cwd, CreateShellEnvironment(shell));
+            IPtyBackend pty = TerminalPlatform.Create(shell, cwd, CreateShellEnvironment(shell));
+            if (token.IsCancellationRequested)
+            {
+                pty.Dispose();
+                token.ThrowIfCancellationRequested();
+            }
             return new Shell(cwd, pty, onExit);
         }
 
@@ -258,10 +307,12 @@ internal static class TerminalSocket
                     environment[key] = value;
 
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (string.IsNullOrWhiteSpace(environment.GetValueOrDefault("HOME")) && !string.IsNullOrWhiteSpace(home))
+            if (OperatingSystem.IsWindows())
+                environment.TryAdd("USERPROFILE", home);
+            else if (string.IsNullOrWhiteSpace(environment.GetValueOrDefault("HOME")) && !string.IsNullOrWhiteSpace(home))
                 environment["HOME"] = home;
             environment["SHELL"] = shell;
-            environment["TERM"] = "xterm-256color";
+            if (!OperatingSystem.IsWindows()) environment["TERM"] = "xterm-256color";
             return environment;
         }
 
@@ -286,7 +337,7 @@ internal static class TerminalSocket
         internal void Resize(int cols, int rows) => _pty.Resize((ushort)rows, (ushort)cols);
 
         internal Task WriteAsync(string data, CancellationToken token) =>
-            Task.Run(() => _pty.WriterStream!.Write(Encoding.UTF8.GetBytes(data)), token);
+            Task.Run(() => _pty.Writer.Write(Encoding.UTF8.GetBytes(data)), token);
 
         internal async IAsyncEnumerable<string> ReadOutputAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
@@ -303,7 +354,7 @@ internal static class TerminalSocket
             {
                 while (!_lifetime.IsCancellationRequested)
                 {
-                    var count = await Task.Run(() => _pty.ReaderStream!.Read(bytes, 0, bytes.Length), _lifetime.Token);
+                    var count = await Task.Run(() => _pty.Reader.Read(bytes, 0, bytes.Length), _lifetime.Token);
                     if (count <= 0) break;
                     var charCount = decoder.GetChars(bytes, 0, count, chars, 0, flush: false);
                     if (charCount == 0) continue;
@@ -356,6 +407,42 @@ internal static class TerminalSocket
             Shells.TryRemove(new KeyValuePair<string, Shell>(Id, this));
         }
     }
+}
+
+internal interface IPtyBackend : IDisposable
+{
+    Stream Reader { get; }
+    Stream Writer { get; }
+    void Resize(ushort rows, ushort columns);
+}
+
+internal static class TerminalPlatform
+{
+    internal static bool IsSupported => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows();
+
+    internal static IPtyBackend Create(string shell, string cwd, Dictionary<string, string> environment)
+    {
+        if (OperatingSystem.IsLinux())
+            return new UnixPtyBackend<LinuxPtySyscalls>(
+                new PtySession<LinuxPtySyscalls>(shell, ["-i"], cwd, environment));
+        if (OperatingSystem.IsMacOS())
+            return new UnixPtyBackend<MacOSPtySyscalls>(
+                new PtySession<MacOSPtySyscalls>(shell, ["-i"], cwd, environment));
+        if (OperatingSystem.IsWindows())
+            return new WindowsConPtyBackend(shell, cwd, environment);
+        throw new PlatformNotSupportedException(
+            $"Interactive terminals are not supported on {RuntimeInformation.OSDescription}. Use Linux, macOS, or Windows 10 version 1809 (build 17763) or later.");
+    }
+}
+
+internal sealed class UnixPtyBackend<T> : IPtyBackend where T : IPtySyscalls<T>
+{
+    private readonly PtySession<T> _session;
+    internal UnixPtyBackend(PtySession<T> session) => _session = session;
+    public Stream Reader => _session.ReaderStream!;
+    public Stream Writer => _session.WriterStream!;
+    public void Resize(ushort rows, ushort columns) => _session.Resize(rows, columns);
+    public void Dispose() => _session.Dispose();
 }
 
 /// <summary>Resolves PtySharp's Linux openpty import on distributions shipping libutil.so.1 only.</summary>
