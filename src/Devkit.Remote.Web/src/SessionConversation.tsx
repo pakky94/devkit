@@ -132,8 +132,13 @@ export function AgentWindow({ session, sessionId, error, children = [], children
   if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
   const readOnly = Boolean(detail.session.parentId);
   const blocks = buildTranscriptBlocks(mergeTranscriptMessages(olderMessages, detail.messages));
+  const status = detail.session.status.toLowerCase();
+  const statusLabel = status === 'running' ? 'Agent running'
+    : status === 'succeeded' ? 'Finished'
+      : status === 'idle' ? 'Ready'
+        : status.charAt(0).toUpperCase() + status.slice(1);
   return <div className="agent-window">
-    <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
+    <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill conversation-status ${status === 'running' ? 'is-running' : ''} ${status === 'succeeded' ? 'is-finished' : ''} ${status === 'failed' ? 'is-failed' : ''}`} role="status" aria-label={statusLabel}><i />{statusLabel}</span></header>
     <div className="conversation-body" ref={bodyRef} onScroll={event => {
       const body = event.currentTarget;
       shouldFollowBottom.current = body.scrollHeight - body.clientHeight - body.scrollTop <= LATEST_MESSAGE_SCROLL_TOLERANCE;

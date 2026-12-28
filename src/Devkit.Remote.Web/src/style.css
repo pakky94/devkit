@@ -436,3 +436,13 @@ textarea.workspace-tool-code { width: 100%; resize: none; tab-size: 4; }
   .workspace-add-session { padding: 0 6px; }
   .workspace-tab-wrap { max-width: 145px; }
 }
+.conversation-status { min-height: 30px; gap: 7px; padding: 6px 10px; font-size: 10px; font-weight: 600; }
+.conversation-status i { width: 7px; height: 7px; }
+.conversation-status.is-running { border-color: #b9d6bb; color: #426d49; background: #edf7ee; }
+.conversation-status.is-running i { background: #4f9a5d; box-shadow: 0 0 0 3px #4f9a5d24; animation: status-pulse 1.8s ease-in-out infinite; }
+.conversation-status.is-finished { border-color: #d7e5d4; color: #547457; background: #f3f8f1; }
+.conversation-status.is-finished i { background: #79a875; }
+.conversation-status.is-failed { border-color: #ebd0c8; color: #a04e3e; background: #fff5f1; }
+.conversation-status.is-failed i { background: #c76b55; }
+@keyframes status-pulse { 50% { box-shadow: 0 0 0 5px #4f9a5d12; } }
+@media (prefers-reduced-motion: reduce) { .conversation-status.is-running i { animation: none; } }

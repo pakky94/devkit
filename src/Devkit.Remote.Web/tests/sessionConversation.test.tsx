@@ -68,6 +68,24 @@ describe('session transcript history', () => {
     expect(queryByRole('button', { name: /Subagents/ })).toBeNull();
   });
 
+  it('clearly labels running and finished session states', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const session: SessionEntry = { id: 'ses_status', title: 'Status', directory: '/repo', status: 'running' };
+    const { getByRole } = render(<AgentWindow sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [], requests: [], olderCursor: null },
+    }));
+    expect(getByRole('status', { name: 'Agent running' })).toBeTruthy();
+
+    const finished = { ...session, status: 'succeeded' };
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      sessions: [finished], selectionUnavailable: false,
+      selected: { session: finished, messages: [], requests: [], olderCursor: null },
+    }));
+    expect(getByRole('status', { name: 'Finished' })).toBeTruthy();
+  });
+
   it('automatically fills a short initial transcript with older messages', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
       ok: true,
