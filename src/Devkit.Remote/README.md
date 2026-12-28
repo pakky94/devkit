@@ -13,7 +13,7 @@ dotnet run --project src/Devkit.Remote
 
 Open `http://localhost:5074`. No browser sign-in is required for local access.
 
-Run the companion as the same OS user as your OpenCode V2 service, with `opencode` on `PATH`. At launch it reads the service's loopback address and password through the OpenCode CLI, starting the service first if it is stopped. Restart the companion if the service address or password changes.
+Run the companion as the same OS user as your OpenCode V2 service, with OpenCode on `PATH`. At launch it reads the service's loopback address and password through the CLI, starting the service first if it is stopped. Windows native `opencode.exe` is supported; an npm `opencode.cmd` installation is supported when its sibling `opencode` JavaScript entry point and `node.exe` are also on `PATH`. The shim is invoked through Node with separate process arguments, never through a shell. Restart the companion if the service address or password changes.
 
 For a standalone OpenCode instance, set `DEVKIT_REMOTE_OPENCODE_URL` to its loopback origin and provide its password through `DEVKIT_REMOTE_OPENCODE_PASSWORD`. These explicit settings bypass service discovery. `DEVKIT_REMOTE_PORT` changes the companion port, `DEVKIT_REMOTE_WEB_ROOT` can point to a separately built client directory, and `DEVKIT_REMOTE_STATE_PATH` overrides the host-side project and workspace-layout state file. By default, state is stored in the user's local application data directory under `DevkitRemote/workspace-state.json`.
 
@@ -29,7 +29,7 @@ On the laptop running the client agent, start it from the repository root:
 dotnet run --project src/Devkit.Remote.Client
 ```
 
-Open `http://localhost:5076`. Enter the remote host's HTTPS origin, one-time code, and certificate fingerprint in **Pair a remote host**. The client pins the entered certificate fingerprint and enrolls a client certificate over TLS. The client private key is stored in the OS current-user personal certificate store; support depends on that platform's .NET certificate-store implementation.
+Open `http://localhost:5076`. Enter the remote host's HTTPS origin, one-time code, and certificate fingerprint in **Pair a remote host**. The client pins the entered certificate fingerprint and enrolls an ECDSA client certificate over TLS. Its private key is imported with persistent-key storage and saved in the OS current-user personal (`CurrentUser/My`) certificate store. The Linux, Windows, and macOS native-store test runs are defined in `.github/workflows/remote-platforms.yml`; until those hosted runs complete successfully, verify pairing on the target OS before relying on it.
 
 The client agent binds to loopback, keeps an independently reachable/offline status for each enrolled host, and proxies the initial session and terminal scope. It allows read-only project/workspace discovery and saved-layout updates, but not project or worktree creation. Direct connectivity must use a trusted network or VPN. Do not expose the host's HTTP listener, terminate the host TLS connection at a reverse proxy, or use the experimental TLS listener on an untrusted public network. Future relays must pass the client-to-host TLS connection through without terminating it.
 

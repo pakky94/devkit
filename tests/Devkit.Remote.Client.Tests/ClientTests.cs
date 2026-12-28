@@ -1,4 +1,6 @@
 using Devkit.Remote.Client;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Devkit.Remote.Client.Tests;
 
@@ -35,13 +37,44 @@ public sealed class ClientTests
             thumbprint = certificate.Thumbprint;
             Assert.NotNull(thumbprint);
             Assert.True(certificate.HasPrivateKey);
-            Assert.True(vault.Find(thumbprint)?.HasPrivateKey);
+            using var found = vault.Find(thumbprint);
+            Assert.NotNull(found);
+            Assert.True(found.HasPrivateKey);
+            using var privateKey = found.GetECDsaPrivateKey();
+            Assert.NotNull(privateKey);
+            var data = "retained key"u8.ToArray();
+            Assert.True(privateKey.VerifyData(data, privateKey.SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
+            vault.Remove(thumbprint);
+            Assert.Null(vault.Find(thumbprint));
         }
         finally
         {
             if (thumbprint is not null) vault.Remove(thumbprint);
         }
     }
+
+    [Fact]
+    public void Client_vault_removes_added_certificate_when_private_key_verification_fails()
+    {
+        using var key = ECDsa.Create();
+        var request = new CertificateRequest("CN=devkit-test-no-private-key", key, HashAlgorithmName.SHA256);
+        using var withKey = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        using var publicOnly = X509CertificateLoader.LoadCertificate(withKey.Export(X509ContentType.Cert));
+        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        try
+        {
+            Assert.Throws<CryptographicException>(() => ClientCertificateVault.AddAndVerify(store, publicOnly));
+            Assert.Empty(store.Certificates.Find(X509FindType.FindByThumbprint, publicOnly.Thumbprint, validOnly: false));
+        }
+        finally
+        {
+            foreach (var cert in store.Certificates.Find(
+                         X509FindType.FindByThumbprint, publicOnly.Thumbprint, validOnly: false))
+                store.Remove(cert);
+        }
+    }
+
 
     [Fact]
     public void Registry_persists_multiple_hosts_and_removal()

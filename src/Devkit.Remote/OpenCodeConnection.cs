@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 
 namespace Devkit.Remote;
 
@@ -35,41 +36,21 @@ internal static class OpenCodeConnection
 
     private static async Task StartServiceAsync()
     {
-        var start = new ProcessStartInfo("opencode")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        start.ArgumentList.Add("service");
-        start.ArgumentList.Add("start");
-
-        using var process = new Process { StartInfo = start };
+        var start = OpenCodeCli.CreateStartInfo("service", "start");
         try
         {
-            process.Start();
+            var result = await OpenCodeCli.RunAsync(start, TimeSpan.FromSeconds(10));
+            if (result.ExitCode != 0)
+                throw new InvalidOperationException("Devkit Remote could not start the OpenCode service. Check `opencode service status`.");
         }
         catch (Win32Exception)
         {
             throw new InvalidOperationException("Devkit Remote could not run `opencode`. Install OpenCode V2 and make sure it is on PATH.");
         }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-        var output = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-        try
+        catch (TimeoutException)
         {
-            await Task.WhenAll(errors, output, process.WaitForExitAsync(timeout.Token));
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            if (!process.HasExited)
-                process.Kill();
             throw new InvalidOperationException("Starting the OpenCode service timed out. Check `opencode service status`.");
         }
-
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException("Devkit Remote could not start the OpenCode service. Check `opencode service status`.");
     }
 
     private static Uri LoopbackOrigin(string address, string error)
@@ -83,42 +64,136 @@ internal static class OpenCodeConnection
 
     private static async Task<string> ReadServiceAsync(params string[] arguments)
     {
-        var start = new ProcessStartInfo("opencode")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        start.ArgumentList.Add("service");
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-
-        using var process = new Process { StartInfo = start };
+        var start = OpenCodeCli.CreateStartInfo(new[] { "service" }.Concat(arguments).ToArray());
         try
         {
-            process.Start();
+            var result = await OpenCodeCli.RunAsync(start, TimeSpan.FromSeconds(5));
+            if (result.ExitCode != 0)
+                throw new InvalidOperationException("OpenCode service discovery failed. Check `opencode service status`.");
+            return result.Output.TrimEnd('\r', '\n');
         }
         catch (Win32Exception)
         {
             throw new InvalidOperationException("Devkit Remote could not run `opencode`. Install OpenCode V2 and make sure it is on PATH.");
         }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-        try
+        catch (TimeoutException)
         {
-            await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token));
-        }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-        {
-            if (!process.HasExited)
-                process.Kill();
             throw new InvalidOperationException("OpenCode service discovery timed out. Check `opencode service status`.");
         }
+    }
+}
 
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException("OpenCode service discovery failed. Check `opencode service status`.");
-        return (await output).TrimEnd('\r', '\n');
+internal static class OpenCodeCli
+{
+    internal sealed record ProcessResult(int ExitCode, string Output);
+
+    internal static async Task<ProcessResult> RunAsync(ProcessStartInfo start, TimeSpan timeout)
+    {
+        using var process = new Process { StartInfo = start };
+        process.Start();
+        using var cancellation = new CancellationTokenSource(timeout);
+        var output = ReadBoundedAsync(process.StandardOutput, 4096, cancellation.Token);
+        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, cancellation.Token);
+        try
+        {
+            await process.WaitForExitAsync(cancellation.Token);
+            await Task.WhenAll(output, errors);
+            return new ProcessResult(process.ExitCode, await output);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            KillProcessTree(process);
+            await WaitForExitAfterKillAsync(process);
+            await FinishDrainsAsync(output, errors);
+            throw new TimeoutException();
+        }
+        finally
+        {
+            if (!HasExited(process))
+            {
+                KillProcessTree(process);
+                await WaitForExitAfterKillAsync(process);
+            }
+            await FinishDrainsAsync(output, errors);
+        }
+    }
+
+    internal static void KillProcessTree(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) when (HasExited(process)) { }
+        catch (Win32Exception) when (HasExited(process)) { }
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (InvalidOperationException) { return true; }
+    }
+
+    private static async Task WaitForExitAfterKillAsync(Process process)
+    {
+        try { await process.WaitForExitAsync(); }
+        catch (InvalidOperationException) when (HasExited(process)) { }
+    }
+
+    private static async Task FinishDrainsAsync(params Task[] drains)
+    {
+        try { await Task.WhenAll(drains); }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static async Task<string> ReadBoundedAsync(StreamReader reader, int limit, CancellationToken token)
+    {
+        var buffer = new char[1024];
+        var result = new StringBuilder();
+        while (true)
+        {
+            var count = await reader.ReadAsync(buffer.AsMemory(), token);
+            if (count == 0) return result.ToString();
+            if (result.Length < limit) result.Append(buffer, 0, Math.Min(count, limit - result.Length));
+        }
+    }
+
+    internal static ProcessStartInfo CreateStartInfo(params string[] arguments)
+        => CreateStartInfo(Resolve(Environment.GetEnvironmentVariable("PATH"), OperatingSystem.IsWindows()), arguments);
+
+    internal static ProcessStartInfo CreateStartInfo((string File, string? Script) executable, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(executable.File)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (executable.Script is not null) start.ArgumentList.Add(executable.Script);
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        return start;
+    }
+
+    internal static (string File, string? Script) Resolve(string? path, bool windows)
+    {
+        foreach (var directory in (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var native = Path.Combine(directory, windows ? "opencode.exe" : "opencode");
+            if (File.Exists(native)) return (native, null);
+            if (windows)
+            {
+                var shim = Path.Combine(directory, "opencode.cmd");
+                var script = Path.Combine(directory, "opencode");
+                if (File.Exists(shim) && File.Exists(script))
+                {
+                    var node = (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(p => Path.Combine(p, "node.exe")).FirstOrDefault(File.Exists);
+                    if (node is not null) return (node, script);
+                }
+            }
+        }
+        throw new InvalidOperationException("Devkit Remote could not find OpenCode on PATH. Install OpenCode V2 and make sure its executable is available.");
     }
 }

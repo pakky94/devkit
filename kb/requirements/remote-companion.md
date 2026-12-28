@@ -66,7 +66,7 @@ The first connectivity target is a host explicitly enrolled with the client and 
 
 **Scenario:** Given a client agent with two enrolled hosts, when the user opens a session on one host, its session and terminal operations go only to that host; the other host remains independently available.
 
-Cross-platform certificate-store behavior must still be verified on Windows and macOS. Mobile-native packaging, making a laptop agent available to a phone browser, relay identity/account model, and settings-page proxy behavior remain to be decided.
+Client credential creation imports the ECDSA identity with persistent-key storage before adding it to the OS `CurrentUser/My` certificate store; lookup requires the stored certificate to retain its private key, and removal deletes the matching store entry. OpenCode CLI discovery uses native executables and can invoke the Windows npm shim's sibling JavaScript entry with `node.exe`, preserving argument boundaries without shell interpolation. Native Windows and macOS validation is tracked in the [remote platform CI matrix](../../.github/workflows/remote-platforms.yml); platform claims remain subject to successful native CI runs. Mobile-native packaging, making a laptop agent available to a phone browser, relay identity/account model, and settings-page proxy behavior remain to be decided.
 
 ## Follow-up scope
 
