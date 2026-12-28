@@ -130,6 +130,11 @@ export interface SessionMessagePage {
   olderCursor: string | null;
 }
 
+export interface WorkspaceSessionPage {
+  sessions: SessionEntry[];
+  nextCursor: string | null;
+}
+
 export interface SessionSnapshot {
   sessions: SessionEntry[];
   selected: SessionDetails | null;
@@ -147,6 +152,7 @@ export interface WorkspaceWindow {
   sessionId: string | null;
   shellId: string | null;
   title: string | null;
+  explicitlyOpened?: boolean;
 }
 
 export interface WorkspacePane {

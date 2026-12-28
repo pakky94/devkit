@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Devkit.Remote;
 
 internal static class WorkspaceEndpoints
@@ -12,6 +14,7 @@ internal static class WorkspaceEndpoints
         });
 
         api.MapGet("/registered-projects", GetProjectsAsync);
+        api.MapGet("/workspace-sessions", SearchWorkspaceSessionsAsync);
         api.MapPost("/registered-projects", RegisterProjectAsync);
         api.MapDelete("/registered-projects", UnregisterProject);
         api.MapGet("/workspace-layout", GetLayoutAsync);
@@ -78,6 +81,40 @@ internal static class WorkspaceEndpoints
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         { return Results.BadRequest(new { error = "Invalid project directory path." }); }
         return catalog.UnregisterProject(full) ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IResult> SearchWorkspaceSessionsAsync(
+        string? workspacePath,
+        string? search,
+        string? cursor,
+        WorkspaceCatalog catalog,
+        OpenCodeAdapter adapter,
+        CancellationToken token)
+    {
+        var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
+        if (path.Error is not null) return path.Error;
+        if (search?.Length > 200 || cursor?.Length > 8192)
+            return Results.BadRequest(new { error = "Session search text or cursor is too long." });
+        try
+        {
+            return Results.Ok(await adapter.ReadWorkspaceSessionsAsync(
+                path.Path!,
+                search?.Trim(),
+                cursor,
+                token));
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("Could not search OpenCode sessions for this workspace.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (JsonException)
+        {
+            return Results.Problem("OpenCode returned invalid workspace session data.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Results.Problem("OpenCode did not respond before workspace session search timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+        }
     }
 
     private static async Task<IResult> GetLayoutAsync(string? workspacePath, WorkspaceCatalog catalog, CancellationToken token)

@@ -9,6 +9,7 @@ import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry, Work
 import { errorMessage } from './api';
 import { PairClientDialog } from './PairClientDialog';
 import { ClientHostsPage } from './ClientHostsPage';
+import { removeImplicitSessionWindows } from './workspaceLayout';
 
 type View = 'projects' | 'worktrees' | 'sessions';
 
@@ -113,30 +114,13 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
         const detail = await response.json().catch(() => ({}));
         throw new Error(detail.error || `Workspace layout endpoint returned ${response.status}.`);
       }
-      const saved = await response.json();
+      const saved = removeImplicitSessionWindows(await response.json() as WorkspaceLayout);
       if (active) { setLayout(saved); setLoadedLayoutPath(workspacePath); }
     }).catch(error => {
       if (active) { setLayout(null); setLayoutError(errorMessage(error, 'Could not load this workspace layout.')); setLoadedLayoutPath(workspacePath); }
     });
     return () => { active = false; };
   }, [workspacePath]);
-  useEffect(() => {
-    if (!layout || loadedLayoutPath !== workspacePath || !connection.snapshot || !workspacePath) return;
-    const existing = new Set(layout.windows.filter(window => window.kind === 'session').map(window => window.sessionId));
-    const closed = new Set(layout.closedSessionIds ?? []);
-    const missing = connection.snapshot.sessions.filter(session => session.directory === workspacePath && !existing.has(session.id) && !closed.has(session.id));
-    if (!missing.length) return;
-    const windows = [...layout.windows];
-    const panes = layout.panes.length ? [...layout.panes] : [{ id: 'pane-1', windowIds: [], activeWindowId: null }];
-    const firstPane = panes[0];
-    for (const session of missing) {
-      const id = `session:${session.id}`;
-      windows.push({ id, kind: 'session', sessionId: session.id, shellId: null, title: session.title });
-      firstPane.windowIds = [...firstPane.windowIds, id];
-      firstPane.activeWindowId = id;
-    }
-    setLayout({ ...layout, windows, panes, closedSessionIds: layout.closedSessionIds ?? [] });
-  }, [connection.snapshot, layout, loadedLayoutPath, workspacePath]);
   useEffect(() => {
     if (!layout || loadedLayoutPath !== workspacePath || !workspacePath) return;
     const timer = setTimeout(() => {

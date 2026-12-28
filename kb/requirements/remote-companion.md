@@ -12,13 +12,13 @@ A **project** is a folder or Git repository the operator explicitly registers. B
 
 A project contains one **workspace** for its registered path and one for each Git worktree linked to that repository. A workspace is identified by its working-directory path; the same path appears only once under a project. Existing worktrees are discovered from Git. Creating a worktree creates and opens its workspace without automatically starting an agent or terminal.
 
-A workspace contains **windows** represented as tabs: existing OpenCode sessions whose working directory matches the workspace path, and interactive terminals opened there. The operator can keep multiple tabs and arrange them in split panes. A session with no registered matching workspace remains available under **Unassigned**, where the operator can register its directory as a project.
+A workspace contains **windows** represented as tabs: OpenCode sessions explicitly opened from Devkit Remote, including sessions resumed into the workspace, and interactive terminals opened there. Merely discovering an existing OpenCode session with a matching working directory does not add a tab. **Resume session** searches titles among sessions whose working directory exactly matches the workspace path, with cursor-based pagination; selecting a result opens and persists that session as a workspace tab. The operator can keep multiple tabs and arrange them in split panes. A session with no registered matching workspace remains available under **Unassigned**, where the operator can register its directory as a project.
 
 The host persists each workspace's open tab references, tab order, active tab, and split-pane layout across browser restarts and serves the same saved layout to another browser on that host. Persisted terminal tabs reattach when their shell still exists; terminal processes do not survive a host restart.
 
-The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Split and pane-resize controls live with the workspace tabs.
+The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Tabs can be reordered within a pane or dragged between split panes; the saved tab order and pane assignment persist with the workspace layout. Split and pane-resize controls live with the workspace tabs.
 
-**Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. A session in one worktree appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its saved session/terminal tabs and pane layout.
+**Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. Existing sessions do not automatically become tabs. When the operator searches and resumes a session from one worktree, it appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its explicitly opened session/terminal tabs and pane layout.
 
 ## Continue an existing OpenCode session
 

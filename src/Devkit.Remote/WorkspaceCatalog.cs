@@ -101,7 +101,13 @@ internal sealed class WorkspaceCatalog
 }
 
 internal sealed record RegisteredProject(string Name, string Path);
-internal sealed record WorkspaceWindowReference(string Id, string Kind, string? SessionId, string? ShellId, string? Title);
+internal sealed record WorkspaceWindowReference(
+    string Id,
+    string Kind,
+    string? SessionId,
+    string? ShellId,
+    string? Title,
+    bool ExplicitlyOpened = false);
 internal sealed record WorkspacePaneLayout(string Id, string[] WindowIds, string? ActiveWindowId);
 internal sealed record WorkspaceLayout(
     WorkspaceWindowReference[] Windows,

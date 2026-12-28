@@ -75,6 +75,23 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         }
     }
 
+    internal async Task<WorkspaceSessionPage> ReadWorkspaceSessionsAsync(
+        string directory, string? search, string? cursor, CancellationToken cancellationToken)
+    {
+        var query = cursor is null
+            ? $"?limit={MessagePageSize}&order=desc&archived=false&directory={Uri.EscapeDataString(directory)}" +
+              (string.IsNullOrWhiteSpace(search) ? "" : $"&search={Uri.EscapeDataString(search)}")
+            : $"?limit={MessagePageSize}&cursor={Uri.EscapeDataString(cursor)}";
+        using var response = await http.GetAsync("/api/session" + query, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var page = await response.Content.ReadFromJsonAsync<NativeSessionListResponse>(cancellationToken)
+            ?? throw new JsonException("OpenCode did not return workspace sessions.");
+        var active = await ReadDataAsync<Dictionary<string, JsonElement>>("/api/session/active", cancellationToken);
+        return new WorkspaceSessionPage(
+            (page.Data ?? []).Select(session => MapSession(session, active)).ToArray(),
+            page.Cursor?.Next);
+    }
+
     internal async Task<SessionComposerOptions?> ReadComposerOptionsAsync(string sessionId, CancellationToken cancellationToken)
     {
         NativeSession session;
@@ -226,7 +243,9 @@ internal sealed class OpenCodeAdapter(HttpClient http)
 
     private sealed record NativeResponse<T>(T Data);
     private sealed record NativeMessagesResponse(NativeMessage[]? Data, NativeMessageCursor? Cursor);
+    private sealed record NativeSessionListResponse(NativeSession[]? Data, NativeSessionCursor? Cursor);
     private sealed record NativeMessageCursor(string? Previous, string? Next);
+    private sealed record NativeSessionCursor(string? Previous, string? Next);
     private sealed record NativeLocation(string Directory);
     private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome, NativeModelRef? Model, string? Agent);
     private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary, NativeTokenUsage? Tokens);
@@ -271,4 +290,5 @@ internal sealed record QuestionField(string Key, string Type, string? Title, str
 internal sealed record QuestionOption(string Value, string Label, string? Description);
 internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
 internal sealed record SessionMessagePage(ChatMessage[] Messages, string? OlderCursor);
+internal sealed record WorkspaceSessionPage(SessionEntry[] Sessions, string? NextCursor);
 internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable);

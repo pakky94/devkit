@@ -65,6 +65,7 @@ public sealed class ClientTests
     {
         Assert.True(ClientEndpoints.Allowed("projects", "GET"));
         Assert.True(ClientEndpoints.Allowed("registered-projects", "GET"));
+        Assert.True(ClientEndpoints.Allowed("workspace-sessions", "GET"));
         Assert.True(ClientEndpoints.Allowed("workspace-layout", "PUT"));
         Assert.True(ClientEndpoints.Allowed("sessions/ses_123/prompt", "POST"));
         Assert.True(ClientEndpoints.Allowed("terminal", "GET"));

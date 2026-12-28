@@ -48,12 +48,13 @@ All paths are local host paths. Project creation makes a directory only (it does
 Project and workspace organization uses these endpoints:
 
 - `GET /registered-projects` lists explicitly registered projects and their workspace paths. Git workspaces include the registered checkout and each linked worktree.
+- `GET /workspace-sessions?workspacePath=/absolute/checkout&search=term&cursor=...` searches session titles in exactly one registered workspace. Results are paginated; pass the returned `nextCursor` to load the next page. Searching does not open sessions.
 - `POST /registered-projects` with `{"path":"/absolute/existing/directory"}` registers an existing folder or repository. A path inside a Git checkout resolves to that checkout's root.
 - `DELETE /registered-projects?path=/absolute/project` unregisters it from the sidebar; it does not delete the folder, repository, or worktrees.
 - `GET /workspace-layout?workspacePath=/absolute/checkout` reads saved tab and split-pane state.
 - `PUT /workspace-layout` saves that state with `workspacePath`, `windows`, `panes`, `closedSessionIds`, `splitDirection`, and `splitRatio`.
 
-The browser matches OpenCode sessions to a workspace by working directory. Sessions outside registered workspaces remain in the Unassigned list. Workspace layout is saved on the host. A terminal tab reattaches to its shell while that shell is still alive; shell processes do not survive a host restart.
+The browser matches OpenCode sessions to a workspace by working directory. A discovered session is not added as a tab until the operator explicitly resumes it from that workspace's session search. Sessions outside registered workspaces remain in the Unassigned list. Workspace layout is saved on the host; tabs can be dragged to reorder them within a pane or move them between split panes. A terminal tab reattaches to its shell while that shell is still alive; shell processes do not survive a host restart.
 
 ## OpenCode sessions and terminal
 

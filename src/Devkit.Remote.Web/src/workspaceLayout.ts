@@ -14,18 +14,23 @@ export function openSessionInPane(layout: WorkspaceLayout, paneId: string, sessi
   const id = `session:${session.id}`;
   const existingPane = layout.panes.find(pane => pane.windowIds.includes(id));
   const existingWindow = layout.windows.find(window => window.id === id);
-  const window: WorkspaceWindow = existingWindow ?? {
-    id,
-    kind: 'session',
-    sessionId: session.id,
-    shellId: null,
-    title: session.title,
-  };
+  const window: WorkspaceWindow = existingWindow
+    ? { ...existingWindow, explicitlyOpened: true }
+    : {
+      id,
+      kind: 'session',
+      sessionId: session.id,
+      shellId: null,
+      title: session.title,
+      explicitlyOpened: true,
+    };
 
   return {
     ...layout,
     closedSessionIds: layout.closedSessionIds.filter(closedId => closedId !== session.id),
-    windows: existingWindow ? layout.windows : [...layout.windows, window],
+    windows: existingWindow
+      ? layout.windows.map(item => item.id === id ? window : item)
+      : [...layout.windows, window],
     panes: layout.panes.map(pane => {
       const windowIds = pane.windowIds.filter(windowId => windowId !== id);
       if (pane.id === paneId) return { ...pane, windowIds: [...windowIds, id], activeWindowId: id };
@@ -33,6 +38,23 @@ export function openSessionInPane(layout: WorkspaceLayout, paneId: string, sessi
         return { ...pane, windowIds, activeWindowId: pane.activeWindowId === id ? windowIds.at(-1) ?? null : pane.activeWindowId };
       }
       return pane;
+    }),
+  };
+}
+
+export function removeImplicitSessionWindows(layout: WorkspaceLayout): WorkspaceLayout {
+  const windows = layout.windows.filter(window =>
+    window.kind !== 'session' || window.explicitlyOpened === true);
+  const windowIds = new Set(windows.map(window => window.id));
+  return {
+    ...layout,
+    windows,
+    panes: layout.panes.map(pane => {
+      const keptIds = pane.windowIds.filter(id => windowIds.has(id));
+      const activeWindowId = pane.activeWindowId && windowIds.has(pane.activeWindowId)
+        ? pane.activeWindowId
+        : keptIds.at(-1) ?? null;
+      return { ...pane, windowIds: keptIds, activeWindowId };
     }),
   };
 }
@@ -62,6 +84,40 @@ export function closeWorkspaceWindow(layout: WorkspaceLayout, id: string): Works
       return { ...pane, windowIds, activeWindowId: pane.activeWindowId === id ? windowIds.at(-1) ?? null : pane.activeWindowId };
     }),
   };
+}
+
+export function moveWorkspaceWindow(
+  layout: WorkspaceLayout,
+  windowId: string,
+  targetPaneId: string,
+  beforeWindowId: string | null = null,
+): WorkspaceLayout {
+  const window = layout.windows.find(item => item.id === windowId);
+  const target = layout.panes.find(pane => pane.id === targetPaneId);
+  if (!window || !target || beforeWindowId === windowId) return layout;
+  if (beforeWindowId && !target.windowIds.includes(beforeWindowId)) return layout;
+
+  const source = layout.panes.find(pane => pane.windowIds.includes(windowId));
+  if (!source) return layout;
+  const targetWasSource = source.id === targetPaneId;
+  const panes = layout.panes.map(pane => {
+    const windowIds = pane.windowIds.filter(id => id !== windowId);
+    const activeWindowId = pane.activeWindowId === windowId
+      ? windowIds.at(-1) ?? null
+      : pane.activeWindowId;
+    if (pane.id !== targetPaneId) return { ...pane, windowIds, activeWindowId };
+
+    const insertionIndex = beforeWindowId
+      ? windowIds.indexOf(beforeWindowId)
+      : windowIds.length;
+    windowIds.splice(insertionIndex, 0, windowId);
+    return {
+      ...pane,
+      windowIds,
+      activeWindowId: targetWasSource ? pane.activeWindowId : windowId,
+    };
+  });
+  return { ...layout, panes };
 }
 
 export function splitWorkspace(layout: WorkspaceLayout, direction: 'horizontal' | 'vertical'): WorkspaceLayout {

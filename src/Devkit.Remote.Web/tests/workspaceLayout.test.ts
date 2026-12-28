@@ -3,6 +3,8 @@ import {
   closeWorkspaceWindow,
   createEmptyWorkspaceLayout,
   mergeWorkspacePanes,
+  moveWorkspaceWindow,
+  removeImplicitSessionWindows,
   openSessionInPane,
   openTerminalInPane,
   splitWorkspace,
@@ -39,6 +41,29 @@ describe('workspace layout operations', () => {
     expect(closed.closedSessionIds).toEqual(['ses_one']);
   });
 
+  it('removes legacy auto-discovered sessions but keeps explicitly opened sessions and terminals', () => {
+    const explicit = openSessionInPane(createEmptyWorkspaceLayout(), 'pane-1', session);
+    const legacy = {
+      ...explicit,
+      windows: [
+        ...explicit.windows,
+        { id: 'session:ses_legacy', kind: 'session' as const, sessionId: 'ses_legacy', shellId: null, title: 'Old auto-tab' },
+        { id: 'terminal:one', kind: 'terminal' as const, sessionId: null, shellId: null, title: 'Terminal' },
+      ],
+      panes: [{
+        id: 'pane-1',
+        windowIds: ['session:ses_one', 'session:ses_legacy', 'terminal:one'],
+        activeWindowId: 'session:ses_legacy',
+      }],
+    };
+
+    const migrated = removeImplicitSessionWindows(legacy);
+
+    expect(migrated.windows.map(window => window.id)).toEqual(['session:ses_one', 'terminal:one']);
+    expect(migrated.panes[0]?.windowIds).toEqual(['session:ses_one', 'terminal:one']);
+    expect(migrated.panes[0]?.activeWindowId).toBe('terminal:one');
+  });
+
   it('creates terminal tabs and merges both panes without losing tab order', () => {
     const withSession = openSessionInPane(createEmptyWorkspaceLayout(), 'pane-1', session);
     const split = splitWorkspace(withSession, 'vertical');
@@ -52,6 +77,26 @@ describe('workspace layout operations', () => {
       windowIds: ['session:ses_one', 'terminal:one'],
       activeWindowId: 'terminal:one',
     }]);
+  });
+
+  it('reorders tabs and moves a tab between split panes', () => {
+    const first = openSessionInPane(createEmptyWorkspaceLayout(), 'pane-1', session);
+    const second = openSessionInPane(first, 'pane-1', {
+      ...session,
+      id: 'ses_two',
+      title: 'Second session',
+    });
+    const split = splitWorkspace(second, 'horizontal');
+
+    const reordered = moveWorkspaceWindow(split, 'session:ses_two', 'pane-1', 'session:ses_one');
+    expect(reordered.panes[0]?.windowIds).toEqual(['session:ses_two', 'session:ses_one']);
+    expect(reordered.panes[0]?.activeWindowId).toBe('session:ses_two');
+
+    const moved = moveWorkspaceWindow(reordered, 'session:ses_one', 'pane-2');
+    expect(moved.panes[0]?.windowIds).toEqual(['session:ses_two']);
+    expect(moved.panes[0]?.activeWindowId).toBe('session:ses_two');
+    expect(moved.panes[1]?.windowIds).toEqual(['session:ses_one']);
+    expect(moved.panes[1]?.activeWindowId).toBe('session:ses_one');
   });
 
   it('does not add a third pane', () => {
