@@ -2,6 +2,8 @@
 
 A small toolkit for giving coding agents project knowledge and keeping it current. Knowledge lives in Markdown in the project repository.
 
+Devkit Remote's selected workspace includes a bounded file browser/editor for UTF-8 text files (up to 1 MiB). On Linux it uses handle-relative no-follow file operations and atomic writes; other platforms return `501` until equivalent race-safe APIs are available. Binary, invalid-encoding, and oversized files are not editable. See the [remote companion requirements](kb/requirements/remote-companion.md) for limits and atomic-replacement tradeoffs.
+
 ## Install and refresh the devkit
 
 Clone this repository. From the clone, with Git and the .NET 10 SDK installed (or a newer SDK plus the .NET 10 runtime), run:

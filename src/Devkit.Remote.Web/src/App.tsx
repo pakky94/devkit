@@ -212,6 +212,15 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
     setActiveView('sessions');
   }
   function selectWorkspace(path: string) { writeSelection(path); }
+  function restoreWorkspaceSelection(path: string) {
+    const url = new URL(location.href);
+    url.searchParams.set('workspace', path);
+    url.searchParams.delete('session');
+    history.replaceState(null, '', url);
+    setWorkspacePath(path);
+    setSessionId(null);
+    setActiveView('sessions');
+  }
   function openTerminalForPath(path: string) { writeSelection(path); setTerminalCwd(path); }
   function selectSession(session: SessionEntry) {
     const registeredPaths = (registeredProjects.items ?? []).flatMap(project => project.workspaces.map(workspace => workspace.path));
@@ -307,6 +316,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
         terminalCwd={terminalCwd}
         onClearTerminal={setTerminalCwd}
         onCreateSession={createWorkspaceSession}
+        onCancelWorkspaceChange={restoreWorkspaceSelection}
       />
     </div>}
     </div>

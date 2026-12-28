@@ -1,6 +1,7 @@
 import React, { lazy, useEffect } from 'react';
 import { Icon } from './components/Icon';
 import { api } from './api';
+import { WorkspaceFileBrowser } from './WorkspaceFileBrowser';
 import { AgentWindow } from './SessionConversation';
 import { ResumeSessionDialog } from './ResumeSessionDialog';
 import type { ConnectionState, SessionEntry, WorkspaceLayout } from './types';
@@ -29,10 +30,12 @@ type Props = {
   terminalCwd: string | null;
   onClearTerminal: (cwd: string | null) => void;
   onCreateSession: (workspacePath: string) => Promise<SessionEntry>;
+  onCancelWorkspaceChange: (workspacePath: string) => void;
 };
 
-export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession }: Props) {
+export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession, onCancelWorkspaceChange }: Props) {
   const [reviewing, setReviewing] = React.useState(false);
+  const [browsingFiles, setBrowsingFiles] = React.useState(false);
   const [resumePaneId, setResumePaneId] = React.useState<string | null>(null);
   const [draggingWindowId, setDraggingWindowId] = React.useState<string | null>(null);
   const [dropTargetWindowId, setDropTargetWindowId] = React.useState<string | null>(null);
@@ -97,6 +100,11 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
   }
   if (!layout) return <div className="workspace-loading"><span className="loading-spinner" />{layoutError || 'Restoring workspace…'}</div>;
   if (reviewing) return <WorkspaceDiff workspacePath={workspacePath} onClose={() => setReviewing(false)} />;
+  if (browsingFiles) return <WorkspaceFileBrowser
+    workspacePath={workspacePath}
+    onClose={() => setBrowsingFiles(false)}
+    onCancelWorkspaceChange={onCancelWorkspaceChange}
+  />;
 
   const windowById = new Map(layout.windows.map(window => [window.id, window] as const));
   const splitStyle = layout.splitDirection === 'horizontal'
@@ -164,6 +172,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
             </button>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
             {pane.id === layout.panes[0]?.id && <button className="outline-button" onClick={() => setReviewing(true)}>Review changes</button>}
+            {pane.id === layout.panes[0]?.id && <button className="outline-button" onClick={() => setBrowsingFiles(true)}>Browse files</button>}
             {pane.id === layout.panes[0]?.id && <div className="workspace-layout-actions">
               {layout.panes.length < 2
                 ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>

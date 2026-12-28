@@ -21,6 +21,7 @@ internal static class WorkspaceEndpoints
         api.MapGet("/workspace-layout", GetLayoutAsync);
         api.MapPut("/workspace-layout", SaveLayoutAsync);
         WorkspaceDiffEndpoints.Map(api);
+        WorkspaceFilesEndpoints.Map(api);
     }
 
     private static async Task<IResult> CreateWorkspaceSessionAsync(
