@@ -245,7 +245,7 @@ Validation checks local links from KB Markdown to files and directories in the c
 
 ## Remote OpenCode workspace
 
-Devkit Remote is an opt-in, loopback-only browser workspace for an OpenCode service on the same Linux host. It can browse and create project directories and Git worktrees, continue sessions, and attach a resizable terminal. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup and local-only limits.
+Devkit Remote is an opt-in browser workspace for an OpenCode service on the same host. The host binds to loopback by default; an optional mutual-TLS listener supports direct clients. A cross-platform local client agent manages multiple enrolled hosts and proxies sessions and terminals to the selected host. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup and security limits.
 
 From the repository root, build the client and start the host:
 
@@ -254,6 +254,8 @@ npm --prefix src/Devkit.Remote.Web ci
 npm --prefix src/Devkit.Remote.Web run build
 dotnet run --project src/Devkit.Remote
 ```
+
+Run the local client agent separately with `dotnet run --project src/Devkit.Remote.Client`.
 
 ## Build and test
 
@@ -270,8 +272,12 @@ The CLI tests run Devkit in temporary directories with an isolated OpenCode conf
 
 - `src/Devkit.Cli/`: .NET CLI and interactive setup.
 - `src/Devkit.Launcher/`: optional global tool that forwards commands to the local clone.
+- `src/Devkit.Remote/`: Devkit Remote host and OpenCode adapter.
+- `src/Devkit.Remote.Client/`: cross-platform local client agent and multi-host proxy.
+- `src/Devkit.Remote.Web/`: React browser UI shared by host and client agent.
 - `tests/Devkit.Cli.Tests/`: xUnit tests for CLI behavior.
 - `tests/Devkit.Remote.Tests/`: focused tests for the remote host, OpenCode adapter, and terminal.
+- `tests/Devkit.Remote.Client.Tests/`: tests for host enrollment, certificate storage, and remote proxy policy.
 - `toolkit/skills/`: reusable Agent Skills.
 - `toolkit/agents/`: dedicated agent definitions.
 - `toolkit/templates/`: Markdown scaffolded by `devkit init`.

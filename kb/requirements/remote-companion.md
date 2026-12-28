@@ -52,15 +52,15 @@ The host binds to loopback and does not require browser sign-in. Its chat, proje
 
 ## Connect a local client to multiple remote hosts
 
-The next remote-client phase is for one user to control multiple hosts from one client. A client-side Devkit Remote agent fronts the browser UI and manages host connections; the browser does not connect directly to each host. Each remote host runs its own Devkit Remote instance. The local agent can keep multiple enrolled hosts connected concurrently and presents each host's connection state independently.
+The remote client is a cross-platform .NET local agent for Windows, macOS, and Linux. It fronts the browser UI on loopback and manages multiple host connections; the browser does not connect directly to each remote host. Each remote host runs its own Devkit Remote instance. The client lists enrolled hosts and their independent reachable/offline status; the operator can open a workspace on any enrolled host.
 
 Each host remains authoritative for its own projects, worktrees, sessions, and terminals. The client routes operations to an explicitly selected host; host-scoped resources are not merged into a client-owned catalog, and one host does not control another. The first remote-client milestone covers sessions and terminals. Remote project/worktree creation and proxying host-specific Devkit settings pages are later capabilities.
 
-The first connectivity target is a host explicitly enrolled with the client and reachable directly over the user's network or VPN. The communication protocol must be designed so a future configurable, self-hostable coordination/relay service can associate users, clients, and hosts and forward end-to-end encrypted traffic without being able to read it. Direct connections are implemented first; the relay and its account model are not part of this milestone.
+The first connectivity target is a host explicitly enrolled with the client and reachable directly over the user's network or VPN. The host operator can generate a short-lived, single-use pairing code from the host UI or with `devkit remote pair`; the host TLS certificate's SHA-256 fingerprint is shown for out-of-band verification. The client operator enters the host address, pairing code, and fingerprint in the client UI. Direct client-to-host communication uses TLS with mutual client authentication; pairing establishes the host certificate identity and client credential. The client private key is stored in the OS current-user personal certificate store, not browser storage. The communication protocol must be designed so a future configurable, self-hostable coordination/relay service can associate users, clients, and hosts and forward the client-to-host TLS connection without terminating or reading it. Direct connections are implemented first; the relay and its account model are not part of this milestone.
 
 **Scenario:** Given a client agent with two enrolled hosts, when the user opens a session on one host, its session and terminal operations go only to that host; the other host remains independently available.
 
-The pairing flow and credential storage, local-agent packaging and browser boundary, cryptographic mechanisms and wire format, relay identity/account model, and settings-page proxy behavior remain to be decided.
+Cross-platform certificate-store behavior must still be verified on Windows and macOS. Mobile-native packaging, making a laptop agent available to a phone browser, relay identity/account model, and settings-page proxy behavior remain to be decided.
 
 ## Follow-up scope
 

@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Devkit.Remote;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 var configuredWebRoot = Environment.GetEnvironmentVariable("DEVKIT_REMOTE_WEB_ROOT");
 var webRootCandidates = new[]
@@ -14,6 +17,31 @@ var webRoot = configuredWebRoot is not null
     : webRootCandidates.FirstOrDefault(Directory.Exists) ?? webRootCandidates[0];
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, WebRootPath = webRoot });
 var port = builder.Configuration.GetValue("DEVKIT_REMOTE_PORT", 5074);
+var tlsBindAddress = builder.Configuration["DEVKIT_REMOTE_TLS_BIND_ADDRESS"];
+var tlsPort = builder.Configuration.GetValue("DEVKIT_REMOTE_TLS_PORT", 5075);
+var tlsCertificatePath = builder.Configuration["DEVKIT_REMOTE_TLS_CERTIFICATE_PATH"];
+var tlsCertificatePassword = builder.Configuration["DEVKIT_REMOTE_TLS_CERTIFICATE_PASSWORD"];
+X509Certificate2? tlsCertificate = null;
+if (!string.IsNullOrWhiteSpace(tlsBindAddress) || !string.IsNullOrWhiteSpace(tlsCertificatePath))
+{
+    if (string.IsNullOrWhiteSpace(tlsBindAddress) || string.IsNullOrWhiteSpace(tlsCertificatePath) ||
+        !IPAddress.TryParse(tlsBindAddress, out _) || !File.Exists(tlsCertificatePath))
+    {
+        Console.Error.WriteLine("Set DEVKIT_REMOTE_TLS_BIND_ADDRESS to an IP address and DEVKIT_REMOTE_TLS_CERTIFICATE_PATH to an existing PKCS#12 certificate.");
+        return 1;
+    }
+
+    try
+    {
+        tlsCertificate = X509CertificateLoader.LoadPkcs12FromFile(
+            tlsCertificatePath, tlsCertificatePassword, X509KeyStorageFlags.EphemeralKeySet);
+    }
+    catch (CryptographicException)
+    {
+        Console.Error.WriteLine("Devkit Remote could not load its TLS certificate. Check the certificate file and password.");
+        return 1;
+    }
+}
 var statePath = builder.Configuration["DEVKIT_REMOTE_STATE_PATH"];
 if (string.IsNullOrWhiteSpace(statePath))
 {
@@ -37,7 +65,17 @@ catch (InvalidOperationException error)
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 64 * 1024;
-    options.ListenLocalhost(port);
+    options.Listen(IPAddress.Loopback, port);
+    options.Listen(IPAddress.IPv6Loopback, port);
+    if (tlsCertificate is not null && IPAddress.TryParse(tlsBindAddress, out var address))
+    {
+        options.Listen(address, tlsPort, listen => listen.UseHttps(https =>
+        {
+            https.ServerCertificate = tlsCertificate;
+            https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
+            https.ClientCertificateValidation = (_, _, _) => true;
+        }));
+    }
 });
 builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
 {
@@ -52,8 +90,33 @@ builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
 builder.Services.AddSingleton(new WorkspaceCatalog(statePath));
+builder.Services.AddSingleton<PairingCodeRegistry>();
+builder.Services.AddSingleton(new ClientCertificateStore(Path.ChangeExtension(statePath, ".clients.json")));
+builder.Services.AddSingleton(new RemoteTlsIdentity(
+    tlsCertificate is null ? null : ClientCertificateStore.Fingerprint(tlsCertificate)));
 
 var app = builder.Build();
+var trustedClients = app.Services.GetRequiredService<ClientCertificateStore>();
+app.Use(async (context, next) =>
+{
+    var remote = context.Connection.RemoteIpAddress;
+    if (remote is null || !IPAddress.IsLoopback(remote))
+    {
+        if (!context.Request.IsHttps ||
+            await context.Connection.GetClientCertificateAsync(context.RequestAborted) is not { } clientCertificate)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        if (context.Request.Path != "/remote/v1/pair" && !trustedClients.IsTrusted(clientCertificate))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+    }
+    await next(context);
+});
 app.Use(async (context, next) =>
 {
     context.Response.Headers.ContentSecurityPolicy = BrowserSecurityHeaders.ContentSecurityPolicy;
@@ -68,11 +131,13 @@ app.UseWebSockets(new WebSocketOptions
     KeepAliveInterval = TimeSpan.FromSeconds(15),
     KeepAliveTimeout = TimeSpan.FromSeconds(10),
 });
+app.MapGet("/remote/v1/health", () => Results.Ok(new { status = "ready" }));
 app.MapGet("/remote/v1/sessions", SessionSocket.RunAsync);
 app.MapProjectEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapSessionActionEndpoints();
 app.MapTerminalSocket();
+app.MapPairingEndpoints();
 
 app.Run();
 return 0;

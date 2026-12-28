@@ -1,6 +1,6 @@
 # Devkit Remote
 
-The companion provides a local-only browser workspace for a local OpenCode V2 service. It can browse host directories, create project directories and Git worktrees, view and continue sessions, reply to pending requests, and open a resizable terminal in a checkout.
+The host provides a browser workspace for its local OpenCode V2 service. It can browse host directories, create project directories and Git worktrees, view and continue sessions, reply to pending requests, and open a resizable terminal in a checkout. It listens only on loopback by default.
 
 Build the browser client with a current Node.js LTS and npm, then run the host from the repository root with the .NET 10 ASP.NET Core runtime installed:
 
@@ -11,13 +11,27 @@ npm --prefix src/Devkit.Remote.Web run build
 dotnet run --project src/Devkit.Remote
 ```
 
-Open `http://localhost:5074`. No browser sign-in is required. The host listens only on loopback.
+Open `http://localhost:5074`. No browser sign-in is required for local access.
 
 Run the companion as the same OS user as your OpenCode V2 service, with `opencode` on `PATH`. At launch it reads the service's loopback address and password through the OpenCode CLI, starting the service first if it is stopped. Restart the companion if the service address or password changes.
 
 For a standalone OpenCode instance, set `DEVKIT_REMOTE_OPENCODE_URL` to its loopback origin and provide its password through `DEVKIT_REMOTE_OPENCODE_PASSWORD`. These explicit settings bypass service discovery. `DEVKIT_REMOTE_PORT` changes the companion port, `DEVKIT_REMOTE_WEB_ROOT` can point to a separately built client directory, and `DEVKIT_REMOTE_STATE_PATH` overrides the host-side project and workspace-layout state file. By default, state is stored in the user's local application data directory under `DevkitRemote/workspace-state.json`.
 
-Do not expose the companion through a reverse proxy, tunnel, or network listener. Its APIs can control OpenCode sessions and launch shells with the host user's permissions. Same-origin request checks protect browser mutations and WebSocket connections, but are not authentication. Remote access is not supported until a separate authentication and transport-security design is adopted.
+## Pair a remote client
+
+The optional direct TLS listener is configured with `DEVKIT_REMOTE_TLS_BIND_ADDRESS`, `DEVKIT_REMOTE_TLS_CERTIFICATE_PATH` (a PKCS#12 certificate), and optionally `DEVKIT_REMOTE_TLS_CERTIFICATE_PASSWORD` and `DEVKIT_REMOTE_TLS_PORT` (default `5075`). If TLS settings are omitted, only the loopback HTTP listener is available. Do not bind the unauthenticated HTTP listener to a network interface.
+
+On the host, open `http://localhost:5074`, click **Pair client**, and generate a five-minute, single-use enrollment code. The dialog also shows the host TLS certificate's SHA-256 fingerprint. The host operator can alternatively run `devkit remote pair`.
+
+On the laptop running the client agent, start it from the repository root:
+
+```sh
+dotnet run --project src/Devkit.Remote.Client
+```
+
+Open `http://localhost:5076`. Enter the remote host's HTTPS origin, one-time code, and certificate fingerprint in **Pair a remote host**. The client pins the entered certificate fingerprint and enrolls a client certificate over TLS. The client private key is stored in the OS current-user personal certificate store; support depends on that platform's .NET certificate-store implementation.
+
+The client agent binds to loopback, keeps an independently reachable/offline status for each enrolled host, and proxies the initial session and terminal scope. It allows read-only project/workspace discovery and saved-layout updates, but not project or worktree creation. Direct connectivity must use a trusted network or VPN. Do not expose the host's HTTP listener, terminate the host TLS connection at a reverse proxy, or use the experimental TLS listener on an untrusted public network. Future relays must pass the client-to-host TLS connection through without terminating it.
 
 ## Project and worktree API
 

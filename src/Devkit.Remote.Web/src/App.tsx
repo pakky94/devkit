@@ -1,31 +1,58 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from './api';
+import { api, clientApi, clientMode, selectedHostId } from './api';
 import { Icon } from './components/Icon';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
 import { DirectoryCard, ProjectCard, WorktreeSection } from './ProjectCards';
 import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry, WorkspaceLayout } from './types';
 import { errorMessage } from './api';
+import { PairClientDialog } from './PairClientDialog';
+import { ClientHostsPage } from './ClientHostsPage';
 
 type View = 'projects' | 'worktrees' | 'sessions';
 
 export function App() {
+  if (clientMode && !selectedHostId) return <ClientHostsPage />;
+  return <RemoteWorkspaceApp clientMode={clientMode} selectedHostId={selectedHostId} />;
+}
+
+function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolean; selectedHostId: string | null }) {
   const [activeView, setActiveView] = useState<View>('sessions');
   const [sidebarSessionsHost, setSidebarSessionsHost] = useState<HTMLDivElement | null>(null);
+  const [showPairClient, setShowPairClient] = useState(false);
+  const [selectedHostName, setSelectedHostName] = useState('Remote host');
+  const [selectedHostStatus, setSelectedHostStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+
+  useEffect(() => {
+    if (!clientMode || !selectedHostId) return;
+    fetch(`${clientApi}/hosts`).then(async response => {
+      if (!response.ok) throw new Error('Host list is unavailable.');
+      const hosts = await response.json() as Array<{ id: string; name: string; connected: boolean }>;
+      const host = hosts.find(item => item.id === selectedHostId);
+      setSelectedHostName(host?.name ?? 'Unknown host');
+      setSelectedHostStatus(host?.connected ? 'online' : 'offline');
+    }).catch(() => { setSelectedHostName('Remote host'); setSelectedHostStatus('offline'); });
+  }, [clientMode, selectedHostId]);
 
   return (
     <div className="app-shell">
       <aside className="sidebar" aria-label="Workspace navigation">
         <a className="brand" href="#" aria-label="Devkit Remote home"><span className="brand-mark">d<span>.</span></span><span className="brand-name">devkit<span>remote</span></span></a>
-        <div className="host-card"><span className="host-dot" /><div><strong>Local host</strong><small>Loopback only</small></div></div>
+        {clientMode
+          ? <button className="host-card host-card-button" onClick={() => window.location.assign('/?client=1')} aria-label="Manage remote hosts">
+              <span className={`host-dot ${selectedHostStatus}`} /><span className="host-card-copy"><strong>{selectedHostName}</strong><small>{selectedHostStatus === 'checking' ? 'Checking host…' : `${selectedHostStatus === 'online' ? 'Online' : 'Offline'} · Manage`}</small></span><span className="host-menu" aria-hidden="true">···</span>
+            </button>
+          : <button className="host-card host-card-button" onClick={() => setShowPairClient(true)} aria-label="Pair a remote client">
+              <span className="host-dot" /><span className="host-card-copy"><strong>Local host</strong><small>Loopback only</small></span><span className="host-menu" aria-hidden="true">···</span>
+            </button>}
         <nav className="primary-nav" aria-label="Main">
-          <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => setActiveView('projects')}><Icon name="folder" />Projects</button>
-          <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => setActiveView('worktrees')}><Icon name="branch" />Worktrees</button>
+          {!clientMode && <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => setActiveView('projects')}><Icon name="folder" />Projects</button>}
+          {!clientMode && <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => setActiveView('worktrees')}><Icon name="branch" />Worktrees</button>}
           <button className={`nav-item ${activeView === 'sessions' ? 'active' : ''}`} aria-current={activeView === 'sessions' ? 'page' : undefined} onClick={() => setActiveView('sessions')}><Icon name="terminal" />Sessions</button>
         </nav>
         <div className="sidebar-sessions" ref={setSidebarSessionsHost} />
-        <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>Local-only access.</strong><br />The host listens on loopback.</p></div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>Personal workspace</small></div></div></div>
+        <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>{clientMode ? 'Remote host.' : 'Local-only access.'}</strong><br />{clientMode ? 'Managed by your local client agent.' : 'Pair a client when ready.'}</p>{!clientMode && <button className="secure-note-action" onClick={() => setShowPairClient(true)}>Pair client</button>}</div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>{clientMode ? 'Remote workspace' : 'Personal workspace'}</small></div></div></div>
       </aside>
       <main className={`main-content ${activeView === 'sessions' ? 'conversation-main' : ''}`} id="overview">
         {activeView !== 'sessions' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>}
@@ -35,6 +62,7 @@ export function App() {
           {activeView !== 'sessions' && <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>}
         </div>
       </main>
+      {showPairClient && <PairClientDialog onClose={() => setShowPairClient(false)} />}
     </div>
   );
 }
@@ -239,7 +267,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
   const registeredPaths = new Set((registeredProjects.items ?? []).map(project => project.path));
   const sessionListProps = {
     snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
-    onSelectSession: selectSession, onRegisterProject: registerProject, onUnregisterProject: unregisterProject,
+    onSelectSession: selectSession, onRegisterProject: registerProject, onUnregisterProject: unregisterProject, readOnly: clientMode,
   };
   return <>
     {sidebarSessionsHost && createPortal(<ProjectWorkspaceNav {...sessionListProps} />, sidebarSessionsHost)}

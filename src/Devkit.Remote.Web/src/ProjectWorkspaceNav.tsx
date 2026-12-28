@@ -11,9 +11,10 @@ type Props = {
   onSelectSession: (session: SessionEntry) => void;
   onRegisterProject: (path: string) => Promise<boolean>;
   onUnregisterProject: (path: string) => Promise<void>;
+  readOnly?: boolean;
 };
 
-export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects, workspacePath, onSelectWorkspace, onSelectSession, onRegisterProject, onUnregisterProject }: Props) {
+export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects, workspacePath, onSelectWorkspace, onSelectSession, onRegisterProject, onUnregisterProject, readOnly = false }: Props) {
   const sessions = snapshot?.sessions ?? [];
   const workspaces = projects.flatMap(project => project.workspaces.map(workspace => ({ ...workspace, project })));
   const unassigned = sessions.filter(session => !workspaces.some(workspace => workspace.path === session.directory));
@@ -26,7 +27,7 @@ export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects,
           <div className="project-tree-heading">
             <Icon name="folder" />
             <strong title={project.path}>{project.name}</strong>
-            <button type="button" aria-label={`Unregister ${project.name}`} title="Remove from project list" onClick={() => onUnregisterProject(project.path)}>×</button>
+            {!readOnly && <button type="button" aria-label={`Unregister ${project.name}`} title="Remove from project list" onClick={() => onUnregisterProject(project.path)}>×</button>}
           </div>
           <ul>{project.workspaces.map(workspace => (
             <li key={workspace.path}>
@@ -39,7 +40,7 @@ export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects,
           ))}</ul>
         </section>
       ))}
-      {!projects.length && !connection.message && <div className="list-empty">No projects yet.<small>Open Projects to register a folder or repository.</small></div>}
+      {!projects.length && !connection.message && <div className="list-empty">{readOnly ? 'No registered projects on this host.' : 'No projects yet.'}{!readOnly && <small>Open Projects to register a folder or repository.</small>}</div>}
       <section className="unassigned-tree">
         <div className="project-tree-heading"><Icon name="terminal" /><strong>Unassigned</strong><span>{snapshot ? unassigned.length : '—'}</span></div>
         {!snapshot && <div className="session-state"><span className="loading-spinner small" />Loading sessions…</div>}
@@ -51,7 +52,7 @@ export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects,
                 <span className={`session-status ${session.status === 'running' ? 'running' : ''}`} />
                 <span><strong>{session.title || 'Untitled session'}</strong><small>{session.directory}</small></span>
               </button>
-              <button className="unassigned-register" title="Register this session's folder as a project" onClick={() => void onRegisterProject(session.directory)}>＋</button>
+              {!readOnly && <button className="unassigned-register" title="Register this session's folder as a project" onClick={() => void onRegisterProject(session.directory)}>＋</button>}
             </div>
           </li>
         ))}</ul>
