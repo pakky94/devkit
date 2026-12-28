@@ -2,7 +2,7 @@
 
 ## Install a named integration
 
-Devkit offers opt-in, named MCP integrations. Project `devkit init` installs the integration for every selected harness: OpenCode uses its project config, while Claude Code and GitHub Copilot use `.mcp.json`. Standalone global MCP setup remains OpenCode-only. The first Devkit release shipped OfficeIMO. The [Jira MCP requirements](jira-mcp.md) cover the first server maintained and shipped with Devkit.
+Devkit offers opt-in, named MCP integrations. Project `devkit init` installs the integration for every selected harness: OpenCode uses its project config, while Claude Code and GitHub Copilot use `.mcp.json`. Standalone global MCP setup remains OpenCode-only. The first Devkit release shipped OfficeIMO. The [Jira MCP requirements](jira-mcp.md) cover the first server maintained and shipped with Devkit. The [code-mode decision](../decisions/code-mode-mcp.md) records the first-spike runtime choice.
 
 Users can install OfficeIMO globally for their OpenCode user or for an individual project. OfficeIMO runs locally on the host running the selected harness.
 
@@ -49,3 +49,17 @@ Project MCP installation saves the user's folder choices outside tracked files, 
 **Scenario:** Given a clone configured with `.` and `/home/user/Downloads/project-docs`, when the user runs restore in a linked worktree with the managed registration checked out, OfficeIMO receives the linked worktree root and `/home/user/Downloads/project-docs`. The original checkout is not added.
 
 See the [integration decision](../decisions/curate-mcp-integrations.md) for the rationale.
+
+## Compose MCP calls with code-mode
+
+Code-mode is initially an OpenCode capability. During project setup, users configure each Devkit-managed MCP server for direct agent use, code-mode use, both, or neither. The scripted form is `devkit init ... --mcp-mode <officeimo|jira> <direct|codemode|both|none>`; installing a server with `--mcp <name>` defaults it to direct use. Interactive setup offers separate direct and code-mode choices. The first spike supports OfficeIMO and Jira only.
+
+Code-mode discovery and invocation are limited to servers configured for code-mode; direct-only and disabled servers are not visible through code-mode. Scripts use `tools.list()` to discover tools and `tools.call(server, tool, args)` to invoke one. Scripts cannot connect to arbitrary servers or use filesystem, network, process, or other host APIs directly.
+
+Code-mode does not change the behavior or authorization of an exposed MCP tool. A tool retains its existing read or write behavior and its own permission checks.
+
+The `execute` tool applies a default timeout of 300 seconds. A call may pass `timeoutSeconds` from 1 through 3,600; the server rejects values outside that range and enforces the hard maximum.
+
+**Scenario:** Given OfficeIMO is configured for code-mode and Jira is configured for direct use only, when an agent script discovers available MCP tools, it sees OfficeIMO's tools but not Jira's. If it calls an OfficeIMO write tool, that tool retains its existing write behavior.
+
+The first code-mode runtime spike uses Jint. This is an evaluation choice, not a production security guarantee; the implementation must verify the host API boundary and timeout enforcement. The spike also limits each script to 100 MCP calls, 1,000,000 characters, and 4 MiB JSON inputs/results, and configures Jint with a 64 MiB memory limit and a statement budget.

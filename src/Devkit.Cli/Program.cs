@@ -12,6 +12,8 @@ try
         ["features", "status", .. var options] => ProjectSetup.ListFeatures(options, showStatus: true),
         ["remove", .. var options] => ProjectSetup.Remove(options),
         ["agents", "install", .. var options] => GlobalAgents.Install(options),
+        ["mcp", "serve", "codemode"] => await CodeModeMcp.ServeAsync(),
+        ["mcp", "serve", "officeimo"] => await McpIntegrations.ServeOfficeImoAsync(),
         ["mcp", "serve", "jira"] => await JiraMcp.ServeAsync(),
         ["mcp", "configure", "jira", .. var options] => await McpIntegrations.ConfigureJiraAsync(options),
         ["mcp", "describe", "jira", .. var options] => McpIntegrations.DescribeJira(options),

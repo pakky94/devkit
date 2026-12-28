@@ -50,6 +50,11 @@ internal static partial class McpIntegrations
 
         var root = global ? GlobalAgents.ConfigRoot() : RequireGitRoot();
         Console.WriteLine($"{(global ? "Global OpenCode configuration" : "Project")}: {root}");
+        if (!install && !global && ProjectSetup.McpMode(root, Name) is not ("direct" or "both"))
+        {
+            Console.WriteLine($"OfficeIMO is not configured for direct use; its current project mode is '{ProjectSetup.McpMode(root, Name)}'.");
+            return 0;
+        }
         var workingDirectory = Environment.CurrentDirectory;
         var commonDirectory = install && !global ? GitCommonDirectory(root) : null;
         List<Change> plan;
@@ -69,6 +74,8 @@ internal static partial class McpIntegrations
         }
         else
             plan = Plan(root, global, install ? ResolveFolders(folders, workingDirectory) : null);
+        if (install && !global)
+            ProjectSetup.PlanMcpDirectInstall(root, plan, Name);
         if (commonDirectory is null && plan.Count == 0)
             Console.WriteLine($"OfficeIMO is already configured for {Package}.");
         ShowPlan(root, plan);
@@ -192,25 +199,27 @@ internal static partial class McpIntegrations
         ReadIfPresent(FileTarget(root, RootsPath))?.Text.TrimEnd('\r', '\n').Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     internal static List<Change> PlanProjectInstall(string root, IReadOnlyList<string> folders, string commonDirectory, bool hasGit,
-        IReadOnlyList<string> harnesses)
+        IReadOnlyList<string> harnesses, bool registerDirect = true)
     {
         if (harnesses.Count == 0 || harnesses.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
             throw new ArgumentException("Select one or more supported harnesses before installing OfficeIMO.");
         var resolved = ResolveFolders(folders, root);
         var hasOpenCode = harnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal);
-        var plan = hasOpenCode ? Plan(root, global: false, resolved, hasGit) : [];
-        if (!hasOpenCode)
+        var plan = hasOpenCode && registerDirect ? Plan(root, global: false, resolved, hasGit) : [];
+        if (!hasOpenCode || !registerDirect)
         {
+            if (registerDirect is false)
+                PlanProjectRemoval(root, plan);
             PlanRuntimeFolders(plan, root, resolved, global: false, hasGit, createIgnore: true);
             PlanSave(plan, commonDirectory, Name, folders);
         }
 
         var otherHarnesses = harnesses.Where(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot).ToArray();
-        if (otherHarnesses.Length > 0)
+        if (registerDirect && otherHarnesses.Length > 0)
             PlanOtherHarnessRegistration(root, plan, otherHarnesses, requireInstalled: false);
 
         var registrationUnchanged = plan.Count == 0;
-        if (hasOpenCode)
+        if (hasOpenCode && registerDirect)
             PlanSave(plan, commonDirectory, Name, folders);
         if (plan.Count == 0)
             Console.WriteLine($"OfficeIMO is already configured for {Package}.");
@@ -318,7 +327,26 @@ internal static partial class McpIntegrations
         var manifestFile = FileTarget(root, ManifestPath);
         var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
         if (manifest is null)
+        {
+            if (!ProjectSetup.CodeModeServers(root).Contains(Name, StringComparer.Ordinal))
+                return;
+            var (codeModeFolders, savedChoices) = Read(commonDirectory, Name);
+            if (codeModeFolders is null)
+            {
+                Console.WriteLine("Skip OfficeIMO code-mode: no saved folder choices for this clone. Run devkit init with --mcp officeimo and explicit --root options.");
+                return;
+            }
+            var resolvedCodeModeFolders = ResolveFolders(codeModeFolders, root);
+            var beforeCodeMode = plan.Count;
+            PlanRuntimeFolders(plan, root, resolvedCodeModeFolders, global: false, hasGit: true, createIgnore: false);
+            if (plan.Count > beforeCodeMode)
+            {
+                CheckUnchanged(plan, commonDirectory, Name, savedChoices);
+                foreach (var folder in resolvedCodeModeFolders)
+                    Console.WriteLine($"  OfficeIMO code-mode folder: {folder}");
+            }
             return;
+        }
 
         string config;
         FileText? configText;

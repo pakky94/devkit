@@ -122,6 +122,23 @@ A global registration still requires local approval for each checkout. To regist
 
 During `devkit init`, selecting Claude Code or GitHub Copilot installs Jira in `.mcp.json` using the `devkit mcp serve jira` launcher command. As with the other non-OpenCode project MCP setup, the Devkit launcher must be available on the harness's `PATH`.
 
+## Compose MCP calls with code-mode
+
+For OpenCode projects, `devkit init` can expose a Devkit-managed MCP server directly, through code-mode, through both paths, or neither. Interactive setup has separate direct and code-mode choices for OfficeIMO and Jira. In scripts, use `--mcp-mode <officeimo|jira> <direct|codemode|both|none>`; `--mcp <name>` still installs a server for direct use by default. OfficeIMO also needs its usual explicit `--root` folder:
+
+```sh
+devkit init . --harness opencode --mcp jira --mcp-mode jira codemode
+devkit init . --harness opencode --mcp officeimo --root . --mcp-mode officeimo both
+```
+
+Only OfficeIMO and Jira are supported by this first spike. A code-mode script can discover allowed tools with `tools.list()` and invoke one with `tools.call(server, tool, args)`. For example:
+
+```js
+return tools.call("jira", "search_issues", { jql: "project = OPS", limit: 10 });
+```
+
+The script cannot connect to arbitrary MCP servers or use direct filesystem, network, process, or CLR APIs. Exposed MCP tools keep their existing permissions and read/write behavior. The `execute` tool defaults to 300 seconds; `timeoutSeconds` can set a timeout from 1 through the enforced 3,600-second maximum. The initial Jint spike also limits each script to 100 MCP calls, 1,000,000 characters, and 4 MiB JSON inputs/results, with a 64 MiB Jint memory limit. The `devkit` launcher must be on OpenCode's `PATH` for its code-mode registration.
+
 Check the connection with `/mcps` in an open OpenCode session for the checkout. On OpenCode 2.6.7, [`mcp list` can report no configured servers before the checkout finishes loading](https://github.com/anomalyco/opencode/issues/54192). Check again using the same running OpenCode instance.
 
 JQL search accepts up to 8,000 characters and sends the query in the URL. Jira or its reverse proxy may reject a shorter query if the encoded URL exceeds its limit. If this happens, shorten or split the query.

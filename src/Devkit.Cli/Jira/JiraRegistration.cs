@@ -19,7 +19,12 @@ internal static partial class McpIntegrations
         var harnesses = global || action == "install"
             ? [HarnessSupport.OpenCode]
             : ProjectSetup.SavedHarnesses(root);
-        PlanJira(root, plan, harnesses, global, requireInstalled: action == "update");
+        var registerDirect = global || action == "install" ||
+            ProjectSetup.McpMode(root, JiraName) is "direct" or "both";
+        PlanJira(root, plan, harnesses, global, requireInstalled: action == "update",
+            registerDirect: registerDirect);
+        if (action == "install" && !global)
+            ProjectSetup.PlanMcpDirectInstall(root, plan, JiraName);
         ShowPlan(root, plan);
         if (!options.Contains("--dry-run"))
             Apply(plan, Path.Combine(root, ".devkit"));
@@ -27,7 +32,7 @@ internal static partial class McpIntegrations
     }
 
     internal static void PlanJira(string root, List<Change> plan, IReadOnlyList<string> harnesses,
-        bool global = false, bool remove = false, bool requireInstalled = false)
+        bool global = false, bool remove = false, bool requireInstalled = false, bool registerDirect = true)
     {
         if (remove)
         {
@@ -38,9 +43,13 @@ internal static partial class McpIntegrations
         var selected = global ? [HarnessSupport.OpenCode] : harnesses;
         if (selected.Count == 0 || selected.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
             throw new ArgumentException("Select one or more supported harnesses before installing Jira.");
-        if (selected.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal))
+        if (!registerDirect && !global)
+            PlanJiraRemoval(root, plan, global: false);
+        else if (selected.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal))
+        {
             PlanJiraOpenCode(root, plan, global, requireInstalled);
-        if (!global && selected.Any(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot))
+        }
+        if (registerDirect && !global && selected.Any(harness => harness is HarnessSupport.Claude or HarnessSupport.Copilot))
             PlanJiraOtherHarness(root, plan, requireInstalled);
     }
 

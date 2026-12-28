@@ -138,6 +138,26 @@ public sealed class ProjectManagementTests
         Assert.DoesNotContain("\"jira\"", File.ReadAllText(config));
         Assert.DoesNotContain("\"officeimo\"", File.ReadAllText(config));
         Assert.Empty(await ReadInstalledFeatures(workspace, workspace.Root));
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".devkit", "project.json")));
+        Assert.True(!manifest.RootElement.TryGetProperty("mcpModes", out var modes) ||
+            modes.ValueKind == JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task InitMcpInstallRestoresDirectModeAfterExplicitlyDisablingIt()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode",
+            "--mcp-mode", "jira", "none")).AssertExitCode(0);
+
+        var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--mcp", "jira");
+
+        install.AssertExitCode(0);
+        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".opencode", "opencode.jsonc")));
+        Assert.True(config.RootElement.GetProperty("mcp").GetProperty("servers").TryGetProperty("jira", out _));
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".devkit", "project.json")));
+        Assert.Equal("direct", manifest.RootElement.GetProperty("mcpModes").GetProperty("jira").GetString());
     }
 
     [Fact]
