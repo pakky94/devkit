@@ -45,8 +45,10 @@ internal static partial class ProjectSetup
             id = feature.Id,
             installed = (feature.Option, feature.Name) switch
             {
-                ("--mcp", McpIntegrations.Name) => McpIntegrations.IsProjectManaged(root),
-                ("--mcp", McpIntegrations.JiraName) => McpIntegrations.IsJiraManaged(root),
+                ("--mcp", McpIntegrations.Name) => McpIntegrations.IsProjectManaged(root) ||
+                    ProjectSetup.McpMode(root, McpIntegrations.Name) is "codemode" or "both",
+                ("--mcp", McpIntegrations.JiraName) => McpIntegrations.IsJiraManaged(root) ||
+                    ProjectSetup.McpMode(root, McpIntegrations.JiraName) is "codemode" or "both",
                 _ => IsManaged(feature, manifest)
             }
         }).ToArray();
@@ -92,6 +94,11 @@ internal static partial class ProjectSetup
             McpIntegrations.PlanProjectRemoval(root, plan);
         if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.JiraName }))
             McpIntegrations.PlanJira(root, plan, [], remove: true);
+        var removedMcps = selected.Where(feature => feature.Option == "--mcp")
+            .Select(feature => feature.Name!)
+            .ToArray();
+        if (removedMcps.Length > 0)
+            PlanMcpModeRemoval(root, plan, removedMcps);
 
         if (plan.Count == 0)
             Console.WriteLine("None of the selected features are managed in this project.");

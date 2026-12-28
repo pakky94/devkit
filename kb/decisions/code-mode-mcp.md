@@ -8,11 +8,11 @@ Agents need a way to compose calls to MCP tools without gaining arbitrary access
 
 ## Decision
 
-Build the first code-mode runtime spike with the .NET Jint JavaScript engine. The spike will evaluate the integration and sandbox boundary; selecting Jint for evaluation does not establish that the implementation is production-ready or secure.
+Build the first code-mode runtime spike with Jint 4.19.0, the .NET JavaScript engine. The spike will evaluate the integration and sandbox boundary; selecting Jint for evaluation does not establish that the implementation is production-ready or secure.
 
 Code-mode initially targets OpenCode. Project setup distinguishes MCP servers configured for direct use, code-mode use, both, or neither. Scripts discover and invoke only code-mode-enabled servers and tools, cannot connect to arbitrary servers, and receive no direct filesystem, network, process, or other host APIs. Exposed tools retain their existing behavior and authorization.
 
-The runtime uses a 300-second default timeout and enforces a 3,600-second hard maximum, including when a call requests a timeout.
+The runtime uses a 300-second default timeout and enforces a 3,600-second hard maximum, including when a call requests a timeout. The spike also applies limits to script length, MCP calls, serialized input/output, Jint memory, and statement execution; these additional bounds are prototype safeguards to evaluate, not separately approved product limits.
 
 ## Alternatives considered
 

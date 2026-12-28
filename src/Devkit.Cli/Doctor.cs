@@ -8,7 +8,8 @@ internal static class Doctor
     [
         ".devkit/project.json",
         ".devkit/mcp.json",
-        ".devkit/jira-mcp.json"
+        ".devkit/jira-mcp.json",
+        ".devkit/codemode-mcp.json"
     ];
 
     internal static int Run()
@@ -47,9 +48,14 @@ internal static class Doctor
 
                     var text = FileText.Read(target).Text;
                     string actual;
-                    if (relative is ".devkit/mcp.json" or ".devkit/jira-mcp.json")
+                    if (relative is ".devkit/mcp.json" or ".devkit/jira-mcp.json" or ".devkit/codemode-mcp.json")
                     {
-                        var integration = relative == ".devkit/mcp.json" ? McpIntegrations.Name : McpIntegrations.JiraName;
+                        var integration = relative switch
+                        {
+                            ".devkit/mcp.json" => McpIntegrations.Name,
+                            ".devkit/jira-mcp.json" => McpIntegrations.JiraName,
+                            _ => "codemode"
+                        };
                         var path = asset.Name == ".mcp.json"
                             ? new[] { "mcpServers", integration }
                             : new[] { "mcp", "servers", integration };

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Spectre.Console;
 using static ManagedAssets;
 using static ProjectFiles;
@@ -8,7 +9,8 @@ internal static partial class ProjectSetup
     internal static string Usage =>
         "Usage:\n  devkit init [path] [--harness <opencode|claude|copilot>]... [--remove-harness <id>]... "
         + "[--kb [--kb-dir <relative-directory>]] [--agent <name>]... [--bundle <name>]... "
-        + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--mcp jira] [--dry-run]"
+        + "[--mcp officeimo --root <folder> [--root <folder> ...]] [--mcp jira] "
+        + "[--mcp-mode <officeimo|jira> <direct|codemode|both|none>]... [--dry-run]"
         + $"\n    Bundles: {string.Join(", ", Bundles.Keys)}";
     private const string ManifestPath = ".devkit/project.json";
     private const string KbManagerAgentName = "kb-manager";
@@ -44,6 +46,7 @@ internal static partial class ProjectSetup
         var includeJira = false;
         var removeJira = false;
         var officeImoFolders = new List<string>();
+        var requestedMcpModes = new Dictionary<string, string>(StringComparer.Ordinal);
         var selectedBundles = new HashSet<string>(StringComparer.Ordinal);
         string? path = null;
         string? kbOption = null;
@@ -80,6 +83,16 @@ internal static partial class ProjectSetup
                     break;
                 case "--mcp":
                     return InitUsage("--mcp requires officeimo or jira. Select each at most once.");
+                case "--mcp-mode" when i + 2 < options.Length:
+                    var mcpName = options[++i];
+                    var mcpMode = options[++i];
+                    if (mcpName is not (McpIntegrations.Name or McpIntegrations.JiraName))
+                        return InitUsage($"Unknown MCP server: {mcpName}");
+                    if (mcpMode is not ("direct" or "codemode" or "both" or "none"))
+                        return InitUsage($"Unknown MCP mode: {mcpMode}");
+                    if (!requestedMcpModes.TryAdd(mcpName, mcpMode))
+                        return InitUsage($"MCP mode was specified more than once: {mcpName}");
+                    break;
                 case "--root" when i + 1 < options.Length && !options[i + 1].StartsWith('-'):
                     officeImoFolders.Add(options[++i]);
                     break;
@@ -100,6 +113,36 @@ internal static partial class ProjectSetup
                     break;
             }
         }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path ?? "."));
+        var gitRoot = FindGitRoot(root);
+        if (gitRoot is not null && Path.GetRelativePath(gitRoot, root) != ".")
+            throw new IOException($"Initialize at the Git checkout root: {gitRoot}");
+
+        if (requestedMcpModes.TryGetValue(McpIntegrations.Name, out var officeImoMode) && officeImoMode != "none" &&
+            !includeOfficeImo)
+        {
+            if (!McpIntegrations.IsProjectManaged(root) &&
+                ProjectSetup.McpMode(root, McpIntegrations.Name) is not ("codemode" or "both"))
+                return InitUsage("Install OfficeIMO with --mcp officeimo and --root before changing its access mode.");
+            var gitDirectory = gitRoot is null ? Path.Combine(root, ".git") : GitCommonDirectory(root);
+            officeImoFolders = [.. (McpLocalSettings.Read(gitDirectory, McpIntegrations.Name).Paths
+                ?? McpIntegrations.LegacyProjectFolders(root))];
+            if (officeImoFolders.Count == 0)
+                return InitUsage("OfficeIMO folder choices are missing. Re-run with --mcp officeimo and explicit --root options.");
+            includeOfficeImo = true;
+        }
+        if (requestedMcpModes.TryGetValue(McpIntegrations.Name, out officeImoMode) && officeImoMode == "none")
+            removeOfficeImo = McpIntegrations.IsProjectManaged(root);
+        if (requestedMcpModes.TryGetValue(McpIntegrations.JiraName, out var jiraMode) && jiraMode != "none" &&
+            !includeJira)
+        {
+            if (!McpIntegrations.IsJiraManaged(root) &&
+                ProjectSetup.McpMode(root, McpIntegrations.JiraName) is not ("codemode" or "both"))
+                return InitUsage("Install Jira with --mcp jira before changing its access mode.");
+            includeJira = true;
+        }
+        if (requestedMcpModes.TryGetValue(McpIntegrations.JiraName, out jiraMode) && jiraMode == "none")
+            removeJira = McpIntegrations.IsJiraManaged(root);
         if (kbOption is not null && !includeKb)
             return InitUsage("--kb-dir requires --kb.");
         if (includeOfficeImo && officeImoFolders.Count == 0)
@@ -110,14 +153,10 @@ internal static partial class ProjectSetup
             return InitUsage("A harness cannot be selected and removed in the same init command.");
 
         var harnessFlagsSpecified = selectedHarnesses.Count > 0 || removedHarnesses.Count > 0;
-        var interactive = !includeKb && !includeKbManager && !includeOfficeImo && !includeJira && selectedBundles.Count == 0 && !harnessFlagsSpecified;
+        var interactive = !includeKb && !includeKbManager && !includeOfficeImo && !includeJira &&
+            requestedMcpModes.Count == 0 && selectedBundles.Count == 0 && !harnessFlagsSpecified;
         if (interactive && (Console.IsInputRedirected || Console.IsOutputRedirected))
             return InitUsage("Without an interactive terminal, select a harness with --harness and features with --kb, --agent, --bundle, or --mcp.");
-
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path ?? "."));
-        var gitRoot = FindGitRoot(root);
-        if (gitRoot is not null && Path.GetRelativePath(gitRoot, root) != ".")
-            throw new IOException($"Initialize at the Git checkout root: {gitRoot}");
 
         var manifestFile = FileTarget(root, ManifestPath);
         var (existing, manifestText) = ReadManifest<Manifest>(manifestFile);
@@ -140,27 +179,33 @@ internal static partial class ProjectSetup
 
             const string kbChoice = "Markdown knowledge base (with KB skills)";
             const string agentChoice = "KB manager agent";
-            var officeImoInstalled = McpIntegrations.IsProjectInstalled(root);
-            var jiraInstalled = McpIntegrations.IsJiraManaged(root);
-            var mcpChoice = officeImoInstalled
-                ? "OfficeIMO MCP server (installed)"
-                : "OfficeIMO MCP server";
-            var jiraChoice = jiraInstalled
-                ? "Jira MCP server (installed)"
-                : "Jira MCP server";
+            var oldOfficeMode = existing?.McpModes?.GetValueOrDefault(McpIntegrations.Name) ??
+                (McpIntegrations.IsProjectManaged(root) ? "direct" : "none");
+            var oldJiraMode = existing?.McpModes?.GetValueOrDefault(McpIntegrations.JiraName) ??
+                (McpIntegrations.IsJiraManaged(root) ? "direct" : "none");
+            var officeImoInstalled = oldOfficeMode != "none" || McpIntegrations.IsProjectManaged(root);
+            var jiraInstalled = oldJiraMode != "none" || McpIntegrations.IsJiraManaged(root);
+            const string officeDirectChoice = "OfficeIMO · direct";
+            const string officeCodeChoice = "OfficeIMO · code-mode";
+            const string jiraDirectChoice = "Jira · direct";
+            const string jiraCodeChoice = "Jira · code-mode";
             var title = officeImoInstalled || jiraInstalled
-                ? "[bold]Devkit setup[/] · Uncheck an installed MCP server to remove it from this project"
-                : "[bold]Devkit setup[/] · Select features to add";
-            List<string> choices = [kbChoice, agentChoice, mcpChoice, jiraChoice];
+                ? "[bold]Devkit setup[/] · Choose direct and code-mode access for each MCP"
+                : "[bold]Devkit setup[/] · Select features and MCP access modes";
+            List<string> choices = [kbChoice, agentChoice, officeDirectChoice, officeCodeChoice, jiraDirectChoice, jiraCodeChoice];
             var chosen = new HashSet<string>(StringComparer.Ordinal);
             if (existing is null || existing.KnowledgeBase)
                 chosen.Add(kbChoice);
             if (existing is null || existing.KbManagerAgent)
                 chosen.Add(agentChoice);
-            if (officeImoInstalled)
-                chosen.Add(mcpChoice);
-            if (jiraInstalled)
-                chosen.Add(jiraChoice);
+            if (oldOfficeMode is "direct" or "both")
+                chosen.Add(officeDirectChoice);
+            if (oldOfficeMode is "codemode" or "both")
+                chosen.Add(officeCodeChoice);
+            if (oldJiraMode is "direct" or "both")
+                chosen.Add(jiraDirectChoice);
+            if (oldJiraMode is "codemode" or "both")
+                chosen.Add(jiraCodeChoice);
             foreach (var (name, assets) in Bundles)
             {
                 var choice = $"Bundle: {name}";
@@ -170,34 +215,39 @@ internal static partial class ProjectSetup
             }
 
             var row = 0;
-            var officeImoRow = choices.IndexOf(mcpChoice);
+            var officeImoRows = new[] { choices.IndexOf(officeDirectChoice), choices.IndexOf(officeCodeChoice) };
             string[]? savedFolders = null;
             List<string>? draft = null;
-            var instructions = "Space: toggle · Right on OfficeIMO: folders · Enter: continue";
+            var instructions = "Space: toggle access · Right on OfficeIMO: folders · Enter: continue";
             while (true)
             {
                 var (key, focused) = InitMenu.Prompt(title, instructions, choices, row, ConsoleKey.RightArrow, chosen);
                 row = focused;
                 if (key == ConsoleKey.RightArrow)
                 {
-                    if (row != officeImoRow)
+                    if (!officeImoRows.Contains(row))
                         continue;
                     draft ??= [.. LoadSavedFolders()];
                     EditOfficeImoFolders(root, draft, savedFolders!.Length == 0);
-                    instructions = "Space: toggle · Right on OfficeIMO: folders · Enter: continue";
+                    instructions = "Space: toggle access · Right on OfficeIMO: folders · Enter: continue";
                     continue;
                 }
 
-                removeOfficeImo = officeImoInstalled && !chosen.Contains(mcpChoice);
-                includeOfficeImo = chosen.Contains(mcpChoice) &&
-                    (!officeImoInstalled || (draft is not null && !draft.SequenceEqual(savedFolders!)));
+                var nextOfficeMode = ChosenMode(chosen.Contains(officeDirectChoice), chosen.Contains(officeCodeChoice));
+                var nextJiraMode = ChosenMode(chosen.Contains(jiraDirectChoice), chosen.Contains(jiraCodeChoice));
+                requestedMcpModes[McpIntegrations.Name] = nextOfficeMode;
+                requestedMcpModes[McpIntegrations.JiraName] = nextJiraMode;
+                removeOfficeImo = officeImoInstalled && nextOfficeMode == "none";
+                includeOfficeImo = nextOfficeMode != "none" &&
+                    (!officeImoInstalled || nextOfficeMode != oldOfficeMode ||
+                     (draft is not null && !draft.SequenceEqual(savedFolders!)));
                 if (includeOfficeImo)
                 {
                     officeImoFolders = draft ?? [.. LoadSavedFolders()];
                     if (officeImoFolders.Count == 0)
                     {
                         instructions = "OfficeIMO needs a folder. Right: configure folders · Space: uncheck";
-                        row = officeImoRow;
+                        row = officeImoRows[0];
                         continue;
                     }
                 }
@@ -206,8 +256,9 @@ internal static partial class ProjectSetup
 
             includeKb = chosen.Contains(kbChoice);
             includeKbManager = chosen.Contains(agentChoice);
-            includeJira = chosen.Contains(jiraChoice) && !jiraInstalled;
-            removeJira = jiraInstalled && !chosen.Contains(jiraChoice);
+            var selectedJiraMode = requestedMcpModes[McpIntegrations.JiraName];
+            includeJira = selectedJiraMode != "none" && (!jiraInstalled || selectedJiraMode != oldJiraMode);
+            removeJira = jiraInstalled && selectedJiraMode == "none";
             foreach (var name in Bundles.Keys)
                 if (chosen.Contains($"Bundle: {name}"))
                     selectedBundles.Add(name);
@@ -244,6 +295,9 @@ internal static partial class ProjectSetup
                 return InitUsage("Select at least one harness with --harness <opencode|claude|copilot>.");
             projectHarnesses = savedHarnesses;
         }
+        if (requestedMcpModes.Values.Any(mode => mode is "codemode" or "both") &&
+            !projectHarnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal))
+            return InitUsage("MCP code-mode requires the OpenCode harness in the project.");
         var addingHarnesses = projectHarnesses.Except(savedHarnesses, StringComparer.Ordinal).ToArray();
         if (addingHarnesses.Length > 0)
         {
@@ -291,11 +345,25 @@ internal static partial class ProjectSetup
         }
 
         var original = existing ?? new Manifest(1, false, false, [], []);
+        var mcpModes = original.McpModes is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(original.McpModes, StringComparer.Ordinal);
+        if (includeOfficeImo && !mcpModes.ContainsKey(McpIntegrations.Name))
+            mcpModes[McpIntegrations.Name] = "direct";
+        if (includeJira && !mcpModes.ContainsKey(McpIntegrations.JiraName))
+            mcpModes[McpIntegrations.JiraName] = "direct";
+        foreach (var (name, mode) in requestedMcpModes)
+            mcpModes[name] = mode;
+        if (removeOfficeImo)
+            mcpModes[McpIntegrations.Name] = "none";
+        if (removeJira)
+            mcpModes[McpIntegrations.JiraName] = "none";
         var next = original with
         {
             KnowledgeBase = original.KnowledgeBase || includeKb,
             KbManagerAgent = original.KbManagerAgent || includeKbManager,
-            Harnesses = projectHarnesses
+            Harnesses = projectHarnesses,
+            McpModes = mcpModes
         };
         var plan = new List<Change>();
         string? kbSummary = null;
@@ -331,7 +399,10 @@ internal static partial class ProjectSetup
                 plan.Add(new Change(FileTarget(root, KbSetting), kb + "\n"));
         }
 
-        var changed = original != next;
+        var changed = original.KnowledgeBase != next.KnowledgeBase ||
+            original.KbManagerAgent != next.KbManagerAgent ||
+            !(original.Harnesses ?? []).SequenceEqual(next.Harnesses ?? [], StringComparer.Ordinal) ||
+            !ModesEqual(original.McpModes, next.McpModes);
         var selectedAssets = new List<Asset>();
         if (next.KnowledgeBase)
             selectedAssets.AddRange(KbAssetsFor(projectHarnesses));
@@ -376,11 +447,15 @@ internal static partial class ProjectSetup
             plan.Add(ManifestChange(manifestFile, next, manifestText));
         if (commonDirectory is not null)
             plan.AddRange(McpIntegrations.PlanProjectInstall(root, officeImoFolders, commonDirectory,
-                hasGit: gitRoot is not null, harnesses: projectHarnesses));
+                hasGit: gitRoot is not null, harnesses: projectHarnesses,
+                registerDirect: mcpModes.GetValueOrDefault(McpIntegrations.Name, "direct") is "direct" or "both"));
         if (removeOfficeImo)
             McpIntegrations.PlanProjectRemoval(root, plan);
         if (includeJira || removeJira)
-            McpIntegrations.PlanJira(root, plan, projectHarnesses, remove: removeJira);
+            McpIntegrations.PlanJira(root, plan, projectHarnesses, remove: removeJira,
+                registerDirect: mcpModes.GetValueOrDefault(McpIntegrations.JiraName, "direct") is "direct" or "both");
+        if (projectHarnesses.Contains(HarnessSupport.OpenCode, StringComparer.Ordinal) || requestedMcpModes.Count > 0)
+            CodeModeMcp.PlanRegistration(root, plan, mcpModes.Values.Any(mode => mode is "codemode" or "both"));
 
         if (kbSummary is not null && (interactive || plan.Count > 0))
             Console.WriteLine(kbSummary);
@@ -408,6 +483,90 @@ internal static partial class ProjectSetup
         if (harnesses.Any(harness => !HarnessSupport.All.Contains(harness, StringComparer.Ordinal)))
             throw new IOException("The saved project harness selection is invalid. Rerun devkit init to repair it.");
         return harnesses;
+    }
+
+    internal static string[] CodeModeServers(string root)
+    {
+        var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
+        if (manifest?.McpModes is null)
+            return [];
+        return manifest.McpModes
+            .Where(pair => pair.Value is "codemode" or "both")
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    internal static string McpMode(string root, string name)
+    {
+        var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
+        return manifest?.McpModes?.GetValueOrDefault(name) ?? "direct";
+    }
+
+    internal static void PlanMcpModeRemoval(string root, List<Change> plan, IReadOnlyCollection<string> names)
+    {
+        var manifestFile = FileTarget(root, ManifestPath);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var stagedIndex = plan.FindIndex(change => change.File == manifestFile);
+        if (stagedIndex >= 0)
+        {
+            var staged = plan[stagedIndex];
+            if (staged.Content is null)
+                return;
+            manifest = JsonSerializer.Deserialize<Manifest>(staged.Content,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            manifestText = staged.Original;
+        }
+        if (manifest is null || manifest.McpModes is null)
+            return;
+
+        var modes = new Dictionary<string, string>(manifest.McpModes, StringComparer.Ordinal);
+        foreach (var name in names)
+            modes[name] = "none";
+        if (ModesEqual(manifest.McpModes, modes))
+            return;
+        var updated = manifest with { McpModes = modes };
+        var change = ManifestChange(manifestFile, updated, manifestText);
+        if (stagedIndex < 0)
+            plan.Add(change);
+        else
+            plan[stagedIndex] = change;
+        CodeModeMcp.PlanRegistration(root, plan, modes.Values.Any(mode => mode is "codemode" or "both"));
+    }
+
+    internal static void PlanMcpDirectInstall(string root, List<Change> plan, string name)
+    {
+        var manifestFile = FileTarget(root, ManifestPath);
+        var (manifest, manifestText) = ReadManifest<Manifest>(manifestFile);
+        var stagedIndex = plan.FindIndex(change => change.File == manifestFile);
+        if (stagedIndex >= 0)
+        {
+            var staged = plan[stagedIndex];
+            if (staged.Content is null)
+                return;
+            manifest = JsonSerializer.Deserialize<Manifest>(staged.Content,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            manifestText = staged.Original;
+        }
+        if (manifest is null || manifest.McpModes is null)
+            return;
+
+        var modes = new Dictionary<string, string>(manifest.McpModes, StringComparer.Ordinal);
+        modes[name] = modes.GetValueOrDefault(name) switch
+        {
+            "codemode" => "both",
+            "both" => "both",
+            _ => "direct"
+        };
+        if (!ModesEqual(manifest.McpModes, modes))
+        {
+            var change = ManifestChange(manifestFile, manifest with { McpModes = modes }, manifestText);
+            if (stagedIndex < 0)
+                plan.Add(change);
+            else
+                plan[stagedIndex] = change;
+        }
+        CodeModeMcp.PlanRegistration(root, plan, modes.Values.Any(mode => mode is "codemode" or "both"));
     }
 
     private static void EditOfficeImoFolders(string root, List<string> folders, bool showLegacy)
@@ -538,7 +697,19 @@ internal static partial class ProjectSetup
 
     private static string HarnessLabel(string harness) => HarnessSupport.DisplayName(harness);
 
+    private static string ChosenMode(bool direct, bool codeMode) => (direct, codeMode) switch
+    {
+        (true, true) => "both",
+        (true, false) => "direct",
+        (false, true) => "codemode",
+        _ => "none"
+    };
+
+    private static bool ModesEqual(Dictionary<string, string>? left, Dictionary<string, string>? right) =>
+        (left ?? []).Count == (right ?? []).Count &&
+        (left ?? []).All(pair => (right ?? []).TryGetValue(pair.Key, out var value) && value == pair.Value);
+
     private sealed record Asset(string Target, string Source, bool ManagedBlock = false);
     private sealed record Manifest(int Schema, bool KnowledgeBase, bool KbManagerAgent, Dictionary<string, string> Assets,
-        string[]? Harnesses = null) : IManifest;
+        string[]? Harnesses = null, Dictionary<string, string>? McpModes = null) : IManifest;
 }

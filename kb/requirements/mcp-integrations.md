@@ -52,12 +52,14 @@ See the [integration decision](../decisions/curate-mcp-integrations.md) for the 
 
 ## Compose MCP calls with code-mode
 
-Code-mode is initially an OpenCode capability. During project setup, users configure each MCP server for direct agent use, code-mode use, both, or neither. Code-mode discovery and invocation are limited to servers configured for code-mode; direct-only and disabled servers are not visible through code-mode. Scripts cannot connect to arbitrary servers or use filesystem, network, process, or other host APIs directly.
+Code-mode is initially an OpenCode capability. During project setup, users configure each Devkit-managed MCP server for direct agent use, code-mode use, both, or neither. The scripted form is `devkit init ... --mcp-mode <officeimo|jira> <direct|codemode|both|none>`; installing a server with `--mcp <name>` defaults it to direct use. Interactive setup offers separate direct and code-mode choices. The first spike supports OfficeIMO and Jira only.
+
+Code-mode discovery and invocation are limited to servers configured for code-mode; direct-only and disabled servers are not visible through code-mode. Scripts use `tools.list()` to discover tools and `tools.call(server, tool, args)` to invoke one. Scripts cannot connect to arbitrary servers or use filesystem, network, process, or other host APIs directly.
 
 Code-mode does not change the behavior or authorization of an exposed MCP tool. A tool retains its existing read or write behavior and its own permission checks.
 
-The code-mode runtime applies a default timeout of 300 seconds. A call may request a different timeout, but the server enforces a hard maximum of 3,600 seconds.
+The `execute` tool applies a default timeout of 300 seconds. A call may pass `timeoutSeconds` from 1 through 3,600; the server rejects values outside that range and enforces the hard maximum.
 
 **Scenario:** Given OfficeIMO is configured for code-mode and Jira is configured for direct use only, when an agent script discovers available MCP tools, it sees OfficeIMO's tools but not Jira's. If it calls an OfficeIMO write tool, that tool retains its existing write behavior.
 
-The first code-mode runtime spike uses Jint. This is an evaluation choice, not a production security guarantee; the implementation must verify the host API boundary and timeout enforcement.
+The first code-mode runtime spike uses Jint. This is an evaluation choice, not a production security guarantee; the implementation must verify the host API boundary and timeout enforcement. The spike also limits each script to 100 MCP calls, 1,000,000 characters, and 4 MiB JSON inputs/results, and configures Jint with a 64 MiB memory limit and a statement budget.
