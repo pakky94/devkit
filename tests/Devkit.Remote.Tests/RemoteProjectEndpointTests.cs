@@ -5,6 +5,22 @@ namespace Devkit.Remote.Tests;
 public sealed class RemoteProjectEndpointTests
 {
     [Fact]
+    public void IsWithinAcceptsDirectChildOfPosixFilesystemRoot()
+    {
+        Assert.True(ProjectEndpoints.IsWithin("/", "/project"));
+        Assert.False(ProjectEndpoints.IsWithin("/", "/"));
+    }
+
+    [Fact]
+    public void IsWithinAcceptsDirectChildOfWindowsDriveRoot()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        Assert.True(ProjectEndpoints.IsWithin(@"C:\", @"C:\project"));
+        Assert.False(ProjectEndpoints.IsWithin(@"C:\", @"C:\"));
+    }
+
+    [Fact]
     public void ParseWorktreesReturnsEveryPorcelainRecord()
     {
         const string output = """

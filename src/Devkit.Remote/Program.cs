@@ -100,6 +100,12 @@ var trustedClients = app.Services.GetRequiredService<ClientCertificateStore>();
 app.Use(async (context, next) =>
 {
     var remote = context.Connection.RemoteIpAddress;
+    if (remote is not null && IPAddress.IsLoopback(remote) &&
+        !BrowserOrigin.IsAllowedHost(context.Request, remote))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
     if (remote is null || !IPAddress.IsLoopback(remote))
     {
         if (!context.Request.IsHttps ||

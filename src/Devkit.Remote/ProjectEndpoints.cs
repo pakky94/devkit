@@ -191,8 +191,15 @@ internal static class ProjectEndpoints
     private static bool ValidName(string name) =>
         !string.IsNullOrWhiteSpace(name) && name is not ("." or "..") && name.Length <= 100 &&
         name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('/') && !name.Contains('\\');
-    private static bool IsWithin(string root, string candidate) =>
-        candidate.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    internal static bool IsWithin(string root, string candidate)
+    {
+        var trimmedRoot = Path.TrimEndingDirectorySeparator(root);
+        var prefix = Path.EndsInDirectorySeparator(trimmedRoot)
+            ? trimmedRoot
+            : trimmedRoot + Path.DirectorySeparatorChar;
+        return candidate.Length > prefix.Length &&
+            candidate.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
     private sealed record GitResult(int ExitCode, string Output, string Error);
     internal sealed record WorktreeInfo(string Path, string? Branch);
     internal sealed record CreateProject(string? ParentPath, string Name);

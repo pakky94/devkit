@@ -38,6 +38,11 @@ app.Use(async (context, next) =>
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
     }
+    if (!IsLoopbackHost(context.Request.Host))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
     if (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) ||
         HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method))
     {
@@ -81,3 +86,10 @@ app.MapRemoteClient();
 app.MapFallbackToFile("index.html");
 app.Run();
 return 0;
+
+static bool IsLoopbackHost(HostString host) =>
+    host.HasValue &&
+    (string.Equals(host.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+     string.Equals(host.Host, "127.0.0.1", StringComparison.Ordinal) ||
+     string.Equals(host.Host, "::1", StringComparison.Ordinal) ||
+     string.Equals(host.Host, "[::1]", StringComparison.Ordinal));

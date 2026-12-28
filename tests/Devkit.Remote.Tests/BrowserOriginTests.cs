@@ -27,6 +27,7 @@ public sealed class BrowserOriginTests
     {
         var request = new DefaultHttpContext().Request;
         request.Method = HttpMethods.Get;
+        request.Host = new HostString("localhost:5074");
 
         Assert.True(BrowserOrigin.IsSameOriginMutation(request));
     }
