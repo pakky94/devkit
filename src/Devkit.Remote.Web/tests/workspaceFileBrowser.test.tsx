@@ -1,10 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useRef, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceFileBrowser } from '../src/WorkspaceFileBrowser';
+import { WorkspaceWindows } from '../src/WorkspaceWindows';
+import { createEmptyWorkspaceLayout } from '../src/workspaceLayout';
+import type { FileBrowserHandle } from '../src/WorkspaceFileBrowser';
+import type { WorkspaceLayout } from '../src/types';
 
 describe('workspace file browser', () => {
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  beforeEach(() => {
+    // jsdom does not implement native dialog methods.
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  });
+  afterEach(() => {
+    cleanup();
+    delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal;
+    vi.restoreAllMocks();
+  });
 
   it('browses, opens, edits, saves, and reports errors', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
@@ -13,8 +26,8 @@ describe('workspace file browser', () => {
       if (url.pathname.endsWith('workspace-file') && url.searchParams.has('file')) return Response.json({ content: 'hello' });
       return new Response(null, { status: 204 });
     });
-    render(<WorkspaceFileBrowser workspacePath="/repo" onClose={() => undefined} />);
-    fireEvent.click(await screen.findByText('notes/'));
+    render(<WorkspaceFileBrowser workspacePath="/repo" />);
+    fireEvent.click(await screen.findByText('notes'));
     fireEvent.click(await screen.findByText('a.txt'));
     const editor = await screen.findByLabelText('File contents') as HTMLTextAreaElement;
     await waitFor(() => expect(editor.value).toBe('hello'));
@@ -25,30 +38,44 @@ describe('workspace file browser', () => {
 
     vi.restoreAllMocks();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: 'Denied' }), { status: 403 }));
-    fireEvent.click(screen.getByText('Up'));
+    fireEvent.click(screen.getByText('Root'));
     expect((await screen.findByRole('alert')).textContent).toContain('Denied');
   });
 
-  it('requires an explicit save, discard, or cancel before leaving dirty content', async () => {
+  it('keeps dirty content across tab switches and guards closing the Files tab', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('workspace-diff')) return Response.json({ files: [] });
       if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'a.txt', isDirectory: false, readable: true }] });
       if (url.searchParams.has('file')) return Response.json({ content: 'original' });
       return new Response(null, { status: 204 });
     });
-    const onClose = vi.fn();
-    render(<WorkspaceFileBrowser workspacePath="/repo" onClose={onClose} />);
+    function Workspace() {
+      const [layout, setLayout] = useState<WorkspaceLayout | null>(createEmptyWorkspaceLayout);
+      const fileBrowser = useRef<FileBrowserHandle>(null);
+      return <WorkspaceWindows workspacePath="/repo" layout={layout} setLayout={setLayout}
+        connection={{ snapshot: null, message: '' }} sessions={[]} selectedSessionId={null} layoutError=""
+        onOpenSession={() => undefined} terminalCwd={null} onClearTerminal={() => undefined}
+        onCreateSession={async () => { throw new Error('Unexpected session creation'); }}
+        fileBrowser={fileBrowser} canReviewChanges />;
+    }
+    render(<Workspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'Browse files' }));
     fireEvent.click(await screen.findByText('a.txt'));
     const editor = await screen.findByLabelText('File contents');
     fireEvent.change(editor, { target: { value: 'modified' } });
-    fireEvent.click(screen.getByText('Back to workspace'));
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByText('Working tree is clean')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+    expect((screen.getByRole('textbox', { name: 'File contents' }) as HTMLTextAreaElement).value).toBe('modified');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Files' }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
-    expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Cancel'));
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Back to workspace'));
+    expect(screen.getByRole('button', { name: 'Files' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Files' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'));
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Files' })).toBeNull());
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true);
   });
 
@@ -59,32 +86,37 @@ describe('workspace file browser', () => {
       if (url.searchParams.has('file')) return Response.json({ content: 'original' });
       return new Response(null, { status: 204 });
     });
-    const onCancelWorkspaceChange = vi.fn();
-    const props = { workspacePath: '/one', onClose: () => undefined, onCancelWorkspaceChange };
-    const view = render(<WorkspaceFileBrowser {...props} />);
+    function WorkspaceSwitcher() {
+      const fileBrowser = useRef<FileBrowserHandle>(null);
+      const [path, setPath] = useState('/one');
+      return <>
+        <button onClick={() => fileBrowser.current?.navigate(() => setPath('/two'))}>Open two</button>
+        <button onClick={() => fileBrowser.current?.navigate(() => setPath('/three'))}>Open three</button>
+        <WorkspaceFileBrowser key={path} workspacePath={path} ref={fileBrowser} />
+      </>;
+    }
+    render(<WorkspaceSwitcher />);
     fireEvent.click(await screen.findByText('a.txt'));
     const editor = await screen.findByLabelText('File contents');
     fireEvent.change(editor, { target: { value: 'edited once' } });
 
-    view.rerender(<WorkspaceFileBrowser {...props} workspacePath="/two" />);
+    fireEvent.click(screen.getByText('Open two'));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     fireEvent.click(screen.getByText('Cancel'));
-    expect(onCancelWorkspaceChange).toHaveBeenCalledWith('/one');
-    expect(screen.getByText('/one').textContent).toBe('/one');
+    expect((screen.getByLabelText('File contents') as HTMLTextAreaElement).value).toBe('edited once');
 
-    view.rerender(<WorkspaceFileBrowser {...props} />);
-    view.rerender(<WorkspaceFileBrowser {...props} workspacePath="/two" />);
+    fireEvent.click(screen.getByText('Open two'));
     fireEvent.click(await screen.findByText('Discard'));
-    await waitFor(() => expect(screen.getByText('/two').textContent).toBe('/two'));
-    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://localhost').searchParams.get('workspacePath') === '/two')).toBe(true);
+    await screen.findByText('a.txt');
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).searchParams.get('workspacePath') === '/two')).toBe(true);
 
     fireEvent.click(await screen.findByText('a.txt'));
     const secondEditor = await screen.findByLabelText('File contents');
     fireEvent.change(secondEditor, { target: { value: 'edited twice' } });
-    view.rerender(<WorkspaceFileBrowser {...props} workspacePath="/three" />);
+    fireEvent.click(screen.getByText('Open three'));
     fireEvent.click(await within(screen.getByRole('dialog')).findByText('Save'));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) =>
       init?.method === 'PUT' && JSON.parse(String(init.body)).workspacePath === '/two')).toBe(true));
-    await waitFor(() => expect(screen.getByText('/three').textContent).toBe('/three'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), location.href).searchParams.get('workspacePath') === '/three')).toBe(true));
   });
 });

@@ -61,11 +61,24 @@ export function removeImplicitSessionWindows(layout: WorkspaceLayout): Workspace
 
 export function openTerminalInPane(layout: WorkspaceLayout, paneId: string, id: string): WorkspaceLayout {
   const window: WorkspaceWindow = { id, kind: 'terminal', sessionId: null, shellId: null, title: 'Terminal' };
+  return addWindowToPane(layout, paneId, window);
+}
+
+export function openWorkspaceTool(layout: WorkspaceLayout, paneId: string, kind: 'files' | 'changes'): WorkspaceLayout {
+  const existingPane = layout.panes.find(pane => pane.windowIds.includes(kind));
+  if (existingPane) return setActiveWindow(layout, existingPane.id, kind);
+  return addWindowToPane(layout, paneId, {
+    id: kind, kind, sessionId: null, shellId: null, title: kind === 'files' ? 'Files' : 'Changes',
+  });
+}
+
+function addWindowToPane(layout: WorkspaceLayout, paneId: string, window: WorkspaceWindow): WorkspaceLayout {
+  if (!layout.panes.some(pane => pane.id === paneId)) return layout;
   return {
     ...layout,
     windows: [...layout.windows, window],
     panes: layout.panes.map(pane => pane.id === paneId
-      ? { ...pane, windowIds: [...pane.windowIds, id], activeWindowId: id }
+      ? { ...pane, windowIds: [...pane.windowIds, window.id], activeWindowId: window.id }
       : pane),
   };
 }

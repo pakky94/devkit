@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, clientApi, clientMode, selectedHostId } from './api';
 import { Icon } from './components/Icon';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
+import type { FileBrowserHandle } from './WorkspaceFileBrowser';
 import { DirectoryCard, ProjectCard, WorktreeSection } from './ProjectCards';
 import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry, WorkspaceLayout } from './types';
 import { errorMessage } from './api';
@@ -20,10 +21,16 @@ export function App() {
 
 function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolean; selectedHostId: string | null }) {
   const [activeView, setActiveView] = useState<View>('sessions');
+  const fileBrowser = useRef<FileBrowserHandle>(null);
   const [sidebarSessionsHost, setSidebarSessionsHost] = useState<HTMLDivElement | null>(null);
   const [showPairClient, setShowPairClient] = useState(false);
   const [selectedHostName, setSelectedHostName] = useState('Remote host');
   const [selectedHostStatus, setSelectedHostStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+
+  function selectView(view: View) {
+    if (view === 'sessions' || !fileBrowser.current) setActiveView(view);
+    else fileBrowser.current.navigate(() => setActiveView(view));
+  }
 
   useEffect(() => {
     if (!clientMode || !selectedHostId) return;
@@ -48,8 +55,8 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
               <span className="host-dot" /><span className="host-card-copy"><strong>Local host</strong><small>Loopback only</small></span><span className="host-menu" aria-hidden="true">···</span>
             </button>}
         <nav className="primary-nav" aria-label="Main">
-          {!clientMode && <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => setActiveView('projects')}><Icon name="folder" />Projects</button>}
-          {!clientMode && <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => setActiveView('worktrees')}><Icon name="branch" />Worktrees</button>}
+          {!clientMode && <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => selectView('projects')}><Icon name="folder" />Projects</button>}
+          {!clientMode && <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => selectView('worktrees')}><Icon name="branch" />Worktrees</button>}
           <button className={`nav-item ${activeView === 'sessions' ? 'active' : ''}`} aria-current={activeView === 'sessions' ? 'page' : undefined} onClick={() => setActiveView('sessions')}><Icon name="terminal" />Sessions</button>
         </nav>
         <div className="sidebar-sessions" ref={setSidebarSessionsHost} />
@@ -59,7 +66,7 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
         {activeView !== 'sessions' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>}
         <div className={`page-wrap ${activeView === 'sessions' ? 'conversation-page' : ''}`}>
           {activeView !== 'sessions' && <div className="welcome-row"><div><p className="eyebrow">YOUR DEVELOPMENT SPACE</p><h1>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}<span>.</span></h1><p className="subhead">Manage your project directories and checkouts on this host.</p></div><span className="date-chip">REMOTE WORKSPACE</span></div>}
-          <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} />
+          <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} fileBrowser={fileBrowser} />
           {activeView !== 'sessions' && <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>}
         </div>
       </main>
@@ -71,7 +78,10 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
 function selectedFromUrl() { return new URLSearchParams(location.search).get('session'); }
 function workspaceFromUrl() { return new URLSearchParams(location.search).get('workspace'); }
 
-function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeView: View; setActiveView: (view: View) => void; sidebarSessionsHost: HTMLDivElement | null }) {
+function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser }: {
+  activeView: View; setActiveView: (view: View) => void; sidebarSessionsHost: HTMLDivElement | null;
+  fileBrowser: React.RefObject<FileBrowserHandle | null>;
+}) {
   const [sessionId, setSessionId] = useState<string | null>(selectedFromUrl());
   const [workspacePath, setWorkspacePath] = useState<string | null>(workspaceFromUrl());
   const [connection, setConnection] = useState<ConnectionState>({ snapshot: null, message: 'Connecting to sessions…' });
@@ -169,10 +179,23 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
     finally { setDirectoryPending(false); }
   }
   useEffect(() => {
-    function restoreSelection() { setSessionId(selectedFromUrl()); setWorkspacePath(workspaceFromUrl()); }
+    function restoreSelection() {
+      const path = workspaceFromUrl();
+      const id = selectedFromUrl();
+      const apply = () => { setSessionId(id); setWorkspacePath(path); };
+      if (path === workspacePath || !fileBrowser.current) apply();
+      else fileBrowser.current.navigate(apply, () => {
+        const url = new URL(location.href);
+        if (workspacePath) url.searchParams.set('workspace', workspacePath);
+        else url.searchParams.delete('workspace');
+        if (sessionId) url.searchParams.set('session', sessionId);
+        else url.searchParams.delete('session');
+        history.replaceState(null, '', url);
+      });
+    }
     window.addEventListener('popstate', restoreSelection);
     return () => window.removeEventListener('popstate', restoreSelection);
-  }, []);
+  }, [fileBrowser, sessionId, workspacePath]);
   useEffect(() => {
     let active = true; let currentSocket: WebSocket | undefined; let retry: ReturnType<typeof setTimeout> | undefined; let attempt = 0;
     function connect() {
@@ -200,7 +223,12 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
     document.addEventListener('visibilitychange', reconnectWhenVisible); window.addEventListener('online', reconnectWhenVisible); connect();
     return () => { active = false; clearTimeout(retry); document.removeEventListener('visibilitychange', reconnectWhenVisible); window.removeEventListener('online', reconnectWhenVisible); currentSocket?.close(); };
   }, []);
-  function writeSelection(nextWorkspacePath: string | null, nextSessionId: string | null = null) {
+  function writeSelection(nextWorkspacePath: string | null, nextSessionId: string | null = null, afterSelection?: () => void) {
+    if (nextWorkspacePath !== workspacePath && fileBrowser.current) {
+      fileBrowser.current.navigate(() => applySelection(nextWorkspacePath, nextSessionId, afterSelection));
+    } else applySelection(nextWorkspacePath, nextSessionId, afterSelection);
+  }
+  function applySelection(nextWorkspacePath: string | null, nextSessionId: string | null, afterSelection?: () => void) {
     const url = new URL(location.href);
     if (nextWorkspacePath) url.searchParams.set('workspace', nextWorkspacePath);
     else url.searchParams.delete('workspace');
@@ -210,18 +238,10 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
     setWorkspacePath(nextWorkspacePath);
     setSessionId(nextSessionId);
     setActiveView('sessions');
+    afterSelection?.();
   }
   function selectWorkspace(path: string) { writeSelection(path); }
-  function restoreWorkspaceSelection(path: string) {
-    const url = new URL(location.href);
-    url.searchParams.set('workspace', path);
-    url.searchParams.delete('session');
-    history.replaceState(null, '', url);
-    setWorkspacePath(path);
-    setSessionId(null);
-    setActiveView('sessions');
-  }
-  function openTerminalForPath(path: string) { writeSelection(path); setTerminalCwd(path); }
+  function openTerminalForPath(path: string) { writeSelection(path, null, () => setTerminalCwd(path)); }
   function selectSession(session: SessionEntry) {
     const registeredPaths = (registeredProjects.items ?? []).flatMap(project => project.workspaces.map(workspace => workspace.path));
     const matchingPath = registeredPaths.find(path => path === session.directory) ?? null;
@@ -245,16 +265,20 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
       return false;
     }
   }
-  async function unregisterProject(path: string): Promise<void> {
+  async function unregisterProject(path: string) {
     if (!window.confirm(`Remove ${path} from the project list? Files and worktrees will not be deleted.`)) return;
     const activeProject = (registeredProjects.items ?? []).find(project => project.path === path);
     const removeActiveWorkspace = activeProject?.workspaces.some(workspace => workspace.path === workspacePath);
-    const url = new URL(`${api}/registered-projects`, location.href); url.searchParams.set('path', path);
-    const response = await fetch(url, { method: 'DELETE' });
-    if (response.ok) {
-      await refreshRegisteredProjects();
-      if (removeActiveWorkspace) writeSelection(null);
+    async function remove() {
+      const url = new URL(`${api}/registered-projects`, location.href); url.searchParams.set('path', path);
+      const response = await fetch(url, { method: 'DELETE' });
+      if (response.ok) {
+        await refreshRegisteredProjects();
+        if (removeActiveWorkspace) writeSelection(null);
+      }
     }
+    if (removeActiveWorkspace && fileBrowser.current) fileBrowser.current.navigate(() => void remove());
+    else await remove();
   }
   async function createWorkspaceSession(path: string): Promise<SessionEntry> {
     const response = await fetch(`${api}/workspace-sessions`, {
@@ -316,7 +340,8 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost }: { activeV
         terminalCwd={terminalCwd}
         onClearTerminal={setTerminalCwd}
         onCreateSession={createWorkspaceSession}
-        onCancelWorkspaceChange={restoreWorkspaceSelection}
+        fileBrowser={fileBrowser}
+        canReviewChanges={registeredProjects.items?.find(project => project.workspaces.some(workspace => workspace.path === workspacePath))?.isGit !== false}
       />
     </div>}
     </div>

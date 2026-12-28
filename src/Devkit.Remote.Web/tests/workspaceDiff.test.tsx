@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WorkspaceDiff } from '../src/WorkspaceWindows';
+import { WorkspaceDiff } from '../src/WorkspaceDiff';
 
 describe('workspace diff review', () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -9,17 +9,18 @@ describe('workspace diff review', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input));
       if (url.searchParams.has('file')) {
-        return Response.json({ files: null, diff: '--- a/a.txt\n+++ b/a.txt\n+added' });
+        return Response.json({ files: null, diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-removed\n+added' });
       }
       return Response.json({ files: [
         { path: 'a.txt', staged: true, unstaged: false, untracked: false },
         { path: 'new.txt', staged: false, unstaged: false, untracked: true },
       ], diff: null });
     });
-    render(<WorkspaceDiff workspacePath="/repo" onClose={() => undefined} />);
-    expect(await screen.findByText('a.txt')).toBeTruthy();
-    expect((await screen.findByLabelText('Unified diff')).textContent).toContain('+added');
-    fireEvent.click(screen.getByText('new.txt'));
+    render(<WorkspaceDiff workspacePath="/repo" />);
+    expect(await screen.findByRole('button', { name: /a\.txt/ })).toBeTruthy();
+    expect((await screen.findByText('+added')).classList.contains('diff-added')).toBe(true);
+    expect(screen.getByText('-removed').classList.contains('diff-removed')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /new\.txt/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText('Untracked')).toBeTruthy();
   });
@@ -40,7 +41,7 @@ describe('workspace diff review', () => {
       });
     });
 
-    render(<WorkspaceDiff workspacePath="/repo" onClose={() => undefined} />);
+    render(<WorkspaceDiff workspacePath="/repo" />);
     await screen.findByText('b.txt');
     fireEvent.click(screen.getByText('b.txt'));
     await waitFor(() => expect(resolveA).toBeTypeOf('function'));

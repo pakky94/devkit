@@ -153,7 +153,7 @@ export interface ConnectionState {
 
 export interface WorkspaceWindow {
   id: string;
-  kind: 'session' | 'terminal';
+  kind: 'session' | 'terminal' | 'files' | 'changes';
   sessionId: string | null;
   shellId: string | null;
   title: string | null;

@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 
-export type IconName = 'grid' | 'folder' | 'branch' | 'terminal' | 'plus' | 'search' | 'arrow' | 'dots';
+export type IconName = 'grid' | 'folder' | 'branch' | 'terminal' | 'plus' | 'search' | 'arrow' | 'dots' | 'file' | 'diff';
 
 export function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     folder: <><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></>,
+    file: <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />,
+    diff: <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-3-3v6m-3 3h6" />,
     branch: <><circle cx="7" cy="5" r="2" /><circle cx="17" cy="19" r="2" /><circle cx="17" cy="5" r="2" /><path d="M7 7v5a7 7 0 0 0 7 7h1M17 7v4a4 4 0 0 1-4 4h-1" /></>,
     terminal: <><path d="m4 17 5-5-5-5M12 19h8" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,

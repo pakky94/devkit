@@ -1,7 +1,7 @@
 import React, { lazy, useEffect } from 'react';
 import { Icon } from './components/Icon';
-import { api } from './api';
-import { WorkspaceFileBrowser } from './WorkspaceFileBrowser';
+import { WorkspaceDiff } from './WorkspaceDiff';
+import { WorkspaceFileBrowser, type FileBrowserHandle } from './WorkspaceFileBrowser';
 import { AgentWindow } from './SessionConversation';
 import { ResumeSessionDialog } from './ResumeSessionDialog';
 import type { ConnectionState, SessionEntry, WorkspaceLayout } from './types';
@@ -11,12 +11,15 @@ import {
   moveWorkspaceWindow,
   openSessionInPane,
   openTerminalInPane,
+  openWorkspaceTool,
   resizeWorkspaceSplit,
   setActiveWindow,
   splitWorkspace,
 } from './workspaceLayout';
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'));
+const tabIcons = { terminal: 'terminal', session: 'grid', files: 'folder', changes: 'diff' } as const;
+const tabTitles = { terminal: 'Terminal', session: 'OpenCode', files: 'Files', changes: 'Changes' };
 
 type Props = {
   connection: ConnectionState;
@@ -30,12 +33,11 @@ type Props = {
   terminalCwd: string | null;
   onClearTerminal: (cwd: string | null) => void;
   onCreateSession: (workspacePath: string) => Promise<SessionEntry>;
-  onCancelWorkspaceChange: (workspacePath: string) => void;
+  fileBrowser: React.RefObject<FileBrowserHandle | null>;
+  canReviewChanges: boolean;
 };
 
-export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession, onCancelWorkspaceChange }: Props) {
-  const [reviewing, setReviewing] = React.useState(false);
-  const [browsingFiles, setBrowsingFiles] = React.useState(false);
+export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession, fileBrowser, canReviewChanges }: Props) {
   const [resumePaneId, setResumePaneId] = React.useState<string | null>(null);
   const [draggingWindowId, setDraggingWindowId] = React.useState<string | null>(null);
   const [dropTargetWindowId, setDropTargetWindowId] = React.useState<string | null>(null);
@@ -54,13 +56,17 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     updateLayout(current => openTerminalInPane(current, paneId, id));
   }
   function closeWindow(id: string) {
-    updateLayout(current => closeWorkspaceWindow(current, id));
+    const close = () => updateLayout(current => closeWorkspaceWindow(current, id));
+    if (id === 'files' && fileBrowser.current) fileBrowser.current.navigate(close);
+    else close();
   }
   function split(direction: 'horizontal' | 'vertical') {
     updateLayout(current => splitWorkspace(current, direction));
   }
   function unsplit() {
-    updateLayout(mergeWorkspacePanes);
+    const merge = () => updateLayout(mergeWorkspacePanes);
+    if (layout?.panes[1]?.windowIds.includes('files') && fileBrowser.current) fileBrowser.current.navigate(merge);
+    else merge();
   }
   function resumeSession(session: SessionEntry) {
     if (!resumePaneId) return;
@@ -79,7 +85,12 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     event.preventDefault();
     event.stopPropagation();
     const windowId = event.dataTransfer.getData('text/plain') || draggingWindowId;
-    if (windowId) updateLayout(current => moveWorkspaceWindow(current, windowId, paneId, beforeWindowId));
+    if (windowId) {
+      const move = () => updateLayout(current => moveWorkspaceWindow(current, windowId, paneId, beforeWindowId));
+      const target = layout?.panes.find(pane => pane.id === paneId);
+      if (windowId === 'files' && !target?.windowIds.includes(windowId) && fileBrowser.current) fileBrowser.current.navigate(move);
+      else move();
+    }
     setDraggingWindowId(null);
     setDropTargetWindowId(null);
     setDropTargetPaneId(null);
@@ -99,13 +110,6 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     </div>;
   }
   if (!layout) return <div className="workspace-loading"><span className="loading-spinner" />{layoutError || 'Restoring workspace…'}</div>;
-  if (reviewing) return <WorkspaceDiff workspacePath={workspacePath} onClose={() => setReviewing(false)} />;
-  if (browsingFiles) return <WorkspaceFileBrowser
-    workspacePath={workspacePath}
-    onClose={() => setBrowsingFiles(false)}
-    onCancelWorkspaceChange={onCancelWorkspaceChange}
-  />;
-
   const windowById = new Map(layout.windows.map(window => [window.id, window] as const));
   const splitStyle = layout.splitDirection === 'horizontal'
     ? { gridTemplateColumns: `${layout.splitRatio * 100}% minmax(0, 1fr)` }
@@ -132,7 +136,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
           <div className="workspace-pane-tabs">
             {windows.map(window => {
               const session = sessions.find(item => item.id === window.sessionId);
-              const title = window.kind === 'terminal' ? window.title || 'Terminal' : session?.title || window.title || 'OpenCode';
+              const title = session?.title || window.title || tabTitles[window.kind];
               return <div className={`workspace-tab-wrap ${activeWindow?.id === window.id ? 'active' : ''}`} key={window.id}>
                 <div
                   className={`workspace-tab-drag ${draggingWindowId === window.id ? 'dragging' : ''} ${dropTargetWindowId === window.id ? 'drop-target' : ''}`}
@@ -157,8 +161,8 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
                   }}
                   onDrop={event => dropWindow(event, pane.id, window.id)}
                 >
-                <button className="workspace-tab" onClick={() => updateLayout(current => setActiveWindow(current, pane.id, window.id))} title={`${title} · drag to reorder`}>
-                  <Icon name={window.kind === 'terminal' ? 'terminal' : 'grid'} />{title}
+                 <button className="workspace-tab" aria-current={activeWindow?.id === window.id ? 'true' : undefined} onClick={() => updateLayout(current => setActiveWindow(current, pane.id, window.id))} title={`${title} · drag to reorder`}>
+                  <Icon name={tabIcons[window.kind]} />{title}
                 </button>
                 <button className="workspace-tab-close" aria-label={`Close ${title}`} onClick={() => closeWindow(window.id)}>×</button>
                 </div>
@@ -171,8 +175,8 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               <Icon name="plus" /> {creating ? 'Creating…' : 'New session'}
             </button>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
-            {pane.id === layout.panes[0]?.id && <button className="outline-button" onClick={() => setReviewing(true)}>Review changes</button>}
-            {pane.id === layout.panes[0]?.id && <button className="outline-button" onClick={() => setBrowsingFiles(true)}>Browse files</button>}
+             {canReviewChanges && <button type="button" className="workspace-add-session" onClick={() => updateLayout(current => openWorkspaceTool(current, pane.id, 'changes'))}><Icon name="diff" /> Review changes</button>}
+             <button type="button" className="workspace-add-session" onClick={() => updateLayout(current => openWorkspaceTool(current, pane.id, 'files'))}><Icon name="folder" /> Browse files</button>
             {pane.id === layout.panes[0]?.id && <div className="workspace-layout-actions">
               {layout.panes.length < 2
                 ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>
@@ -181,7 +185,13 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
             </div>}
           </div>
           {pane.id === layout.panes[0]?.id && createError && <p className="action-error" role="alert">{createError}</p>}
-          <div className="workspace-window-content">
+           <div className="workspace-window-content">
+             {pane.windowIds.includes('files') && <div className="workspace-tool-slot" hidden={activeWindow?.kind !== 'files'}>
+               <WorkspaceFileBrowser key={workspacePath} workspacePath={workspacePath} ref={fileBrowser} />
+             </div>}
+             {pane.windowIds.includes('changes') && <div className="workspace-tool-slot" hidden={activeWindow?.kind !== 'changes'}>
+               <WorkspaceDiff key={workspacePath} workspacePath={workspacePath} />
+             </div>}
             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
             {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow
               session={sessions.find(item => item.id === activeWindow.sessionId)}
@@ -205,56 +215,6 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
       onResume={resumeSession}
       onClose={() => setResumePaneId(null)}
     />}
-  </section>;
-}
-
-type ChangedFile = { path: string; staged: boolean; unstaged: boolean; untracked: boolean };
-export function WorkspaceDiff({ workspacePath, onClose }: { workspacePath: string; onClose: () => void }) {
-  const [files, setFiles] = React.useState<ChangedFile[]>([]);
-  const [selected, setSelected] = React.useState<string | null>(null);
-  const [diff, setDiff] = React.useState('');
-  const [error, setError] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
-  const requestId = React.useRef(0);
-  async function load(file?: string) {
-    const id = ++requestId.current;
-    setLoading(true);
-    setError('');
-    try {
-      const url = new URL(`${api}/workspace-diff`, location.href);
-      url.searchParams.set('workspacePath', workspacePath);
-      if (file) url.searchParams.set('file', file);
-      const response = await fetch(url);
-      const body = await response.json();
-      if (id !== requestId.current) return;
-      if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not load workspace changes.');
-      if (file) setDiff(body.diff ?? '');
-      else {
-        setFiles(body.files ?? []);
-        if (body.files?.length) {
-          setSelected(body.files[0].path);
-          await load(body.files[0].path);
-        } else { setSelected(null); setDiff('No changed files.'); }
-      }
-    } catch (reason) {
-      if (id === requestId.current)
-        setError(reason instanceof Error ? reason.message : 'Could not load workspace changes.');
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }
-  React.useEffect(() => { void load(); }, [workspacePath]);
-  return <section className="workspace-diff" aria-label="Review workspace changes">
-    <header className="workspace-diff-header"><div><strong>Workspace changes</strong><small>{workspacePath}</small></div>
-      <button className="outline-button" onClick={() => void load()}>Refresh</button><button className="outline-button" onClick={onClose}>Back to workspace</button>
-    </header>
-    {error && <p className="action-error" role="alert">{error}</p>}
-    <div className="workspace-diff-body"><nav className="workspace-diff-files" aria-label="Changed files">
-      {files.map(file => <button key={file.path} className={selected === file.path ? 'selected' : ''} onClick={() => { setSelected(file.path); void load(file.path); }}>
-        <span>{file.path}</span><small>{[file.staged && 'Staged', file.unstaged && 'Unstaged', file.untracked && 'Untracked'].filter(Boolean).join(' · ')}</small>
-      </button>)}
-      {!files.length && !loading && <p>No changed files.</p>}
-    </nav><pre className="workspace-diff-text" aria-label="Unified diff">{loading ? 'Loading diff…' : diff}</pre></div>
   </section>;
 }
 

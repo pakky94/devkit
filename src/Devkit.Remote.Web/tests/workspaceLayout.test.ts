@@ -7,6 +7,7 @@ import {
   removeImplicitSessionWindows,
   openSessionInPane,
   openTerminalInPane,
+  openWorkspaceTool,
   splitWorkspace,
 } from '../src/workspaceLayout';
 import type { SessionEntry } from '../src/types';
@@ -116,5 +117,18 @@ describe('workspace layout operations', () => {
     const split = splitWorkspace(createEmptyWorkspaceLayout(), 'horizontal');
 
     expect(splitWorkspace(split, 'vertical')).toBe(split);
+  });
+
+  it('reuses workspace tool tabs and lets them move between panes', () => {
+    const split = splitWorkspace(createEmptyWorkspaceLayout(), 'horizontal');
+    let layout = openWorkspaceTool(split, 'pane-1', 'files');
+    layout = openWorkspaceTool(layout, 'pane-2', 'changes');
+    layout = moveWorkspaceWindow(layout, 'files', 'pane-2', 'changes');
+    layout = openWorkspaceTool(layout, 'pane-1', 'changes');
+
+    expect(layout.windows.map(window => window.kind)).toEqual(['files', 'changes']);
+    expect(layout.panes[0]?.windowIds).toEqual([]);
+    expect(layout.panes[1]?.windowIds).toEqual(['files', 'changes']);
+    expect(layout.panes[1]?.activeWindowId).toBe('changes');
   });
 });

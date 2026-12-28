@@ -203,9 +203,10 @@ internal static class WorkspaceEndpoints
 
         if (request.Windows.Any(window =>
                 string.IsNullOrWhiteSpace(window.Id) || window.Id.Length > 180 ||
-                window.Kind is not ("session" or "terminal") ||
+                window.Kind is not ("session" or "terminal" or "files" or "changes") ||
                 window.Kind == "session" && string.IsNullOrWhiteSpace(window.SessionId) ||
-                window.Kind == "terminal" && window.SessionId is not null ||
+                window.Kind != "session" && window.SessionId is not null ||
+                window.Kind is ("files" or "changes") && (window.Id != window.Kind || window.ShellId is not null) ||
                 window.ShellId?.Length > 128 ||
                 window.Title?.Length > 300) ||
             request.Windows.Select(window => window.Id).Distinct(StringComparer.Ordinal).Count() != request.Windows.Length)

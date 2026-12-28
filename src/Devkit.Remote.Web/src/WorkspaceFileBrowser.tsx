@@ -1,32 +1,35 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api';
+import { Icon } from './components/Icon';
 
 type Entry = { name: string; isDirectory: boolean; readable: boolean };
-const baseUrl = () => window.location.href.startsWith('http') ? window.location.href : 'http://localhost/';
-export function WorkspaceFileBrowser({ workspacePath, onClose, onCancelWorkspaceChange }: {
+export type FileBrowserHandle = { navigate: (proceed: () => void, cancel?: () => void) => void };
+
+export function WorkspaceFileBrowser({ workspacePath, ref }: {
   workspacePath: string;
-  onClose: () => void;
-  onCancelWorkspaceChange?: (workspacePath: string) => void;
+  ref?: React.Ref<FileBrowserHandle>;
 }) {
-  const [activeWorkspacePath, setActiveWorkspacePath] = React.useState(workspacePath);
   const [directory, setDirectory] = React.useState('');
   const [entries, setEntries] = React.useState<Entry[]>([]);
   const [selected, setSelected] = React.useState('');
   const [content, setContent] = React.useState('');
-  const [dirty, setDirty] = React.useState(false);
+  const [savedContent, setSavedContent] = React.useState('');
+  const dirty = content !== savedContent;
   const [error, setError] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [pendingNavigation, setPendingNavigation] = React.useState<{ proceed: () => void; cancel?: () => void } | null>(null);
-  const [confirming, setConfirming] = React.useState(false);
-  async function browse(path = directory, targetWorkspace = activeWorkspacePath) {
+  const unsavedTitle = React.useId();
+  const confirmDialog = React.useRef<HTMLDialogElement>(null);
+  async function browse(path: string) {
     setLoading(true); setError('');
     try {
-      const url = new URL(`${api}/workspace-files`, baseUrl());
-      url.searchParams.set('workspacePath', targetWorkspace); url.searchParams.set('directory', path);
+      const url = new URL(`${api}/workspace-files`, location.href);
+      url.searchParams.set('workspacePath', workspacePath); url.searchParams.set('directory', path);
       const response = await fetch(url); const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not list directory.');
-      setDirectory(path); setEntries(body.entries ?? []); setSelected(''); setContent(''); setDirty(false);
+      setDirectory(path); setEntries(body.entries ?? []); setSelected(''); setContent(''); setSavedContent('');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not list directory.'); }
     finally { setLoading(false); }
   }
@@ -34,59 +37,91 @@ export function WorkspaceFileBrowser({ workspacePath, onClose, onCancelWorkspace
     const file = directory ? `${directory}/${name}` : name;
     setError(''); setLoading(true);
     try {
-      const url = new URL(`${api}/workspace-file`, baseUrl());
-      url.searchParams.set('workspacePath', activeWorkspacePath); url.searchParams.set('file', file);
+      const url = new URL(`${api}/workspace-file`, location.href);
+      url.searchParams.set('workspacePath', workspacePath); url.searchParams.set('file', file);
       const response = await fetch(url); const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not open file.');
-      setSelected(file); setContent(body.content); setDirty(false);
+      setSelected(file); setContent(body.content); setSavedContent(body.content);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open file.'); }
     finally { setLoading(false); }
   }
   async function save() {
     setSaving(true); setError('');
     try {
-      const response = await fetch(`${api}/workspace-file`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspacePath: activeWorkspacePath, file: selected, content }) });
+      const response = await fetch(`${api}/workspace-file`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspacePath, file: selected, content }) });
       if (!response.ok) { const body = await response.json(); throw new Error(body.error ?? body.title ?? 'Could not save file.'); }
-      setDirty(false); return true;
+      setSavedContent(content); return true;
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save file.'); }
     finally { setSaving(false); }
     return false;
   }
   function navigate(action: () => void, cancel?: () => void) {
-    if (dirty) { setPendingNavigation({ proceed: action, cancel }); setConfirming(true); }
+    if (dirty) setPendingNavigation({ proceed: action, cancel });
     else action();
   }
   async function saveAndContinue() {
-    if (await save()) { const action = pendingNavigation?.proceed; setConfirming(false); setPendingNavigation(null); action?.(); }
+    if (await save()) { setPendingNavigation(null); pendingNavigation?.proceed(); }
   }
-  React.useEffect(() => { void browse(''); }, []);
+  function cancelNavigation() {
+    setPendingNavigation(null);
+    pendingNavigation?.cancel?.();
+  }
+  React.useEffect(() => { if (pendingNavigation) confirmDialog.current?.showModal(); }, [pendingNavigation]);
+  React.useImperativeHandle(ref, () => ({ navigate }));
+  React.useEffect(() => { void browse(''); }, [workspacePath]);
   React.useEffect(() => {
-    if (workspacePath === activeWorkspacePath) return;
-    const previousPath = activeWorkspacePath;
-    navigate(() => {
-      setActiveWorkspacePath(workspacePath);
-      void browse('', workspacePath);
-    }, () => onCancelWorkspaceChange?.(previousPath));
-  }, [workspacePath]);
-  const parent = directory.includes('/') ? directory.slice(0, directory.lastIndexOf('/')) : '';
-  return <section className="workspace-diff" aria-label="Workspace files">
-    <header className="workspace-diff-header"><div><strong>Workspace files</strong><small>{activeWorkspacePath}{directory ? ` / ${directory}` : ''}</small></div>
-      <button className="outline-button" disabled={!directory} onClick={() => navigate(() => void browse(parent))}>Up</button>
-      {selected && <button className="outline-button" disabled={!dirty || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
-      <button className="outline-button" onClick={() => navigate(onClose)}>Back to workspace</button>
-    </header>
-    {error && <p className="action-error" role="alert">{error}</p>}
-    <div className="workspace-diff-body"><nav className="workspace-diff-files" aria-label="Workspace entries">
-      {entries.map(entry => <button key={entry.name} disabled={!entry.isDirectory && !entry.readable} onClick={() => navigate(() => entry.isDirectory ? void browse(directory ? `${directory}/${entry.name}` : entry.name) : void openFile(entry.name))}>{entry.name}{entry.isDirectory ? '/' : ''}</button>)}
-      {!entries.length && !loading && <p>Empty directory.</p>}
-    </nav>
-    <textarea className="workspace-diff-text" aria-label="File contents" value={content} readOnly={!selected} onChange={event => { setContent(event.target.value); setDirty(true); }} />
+    if (!dirty) return;
+    function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = ''; }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const folders = directory ? directory.split('/') : [];
+  const busy = loading || saving;
+  return <section className="workspace-tool" aria-label="Workspace files">
+    <div className="workspace-tool-body">
+      <aside className="workspace-tool-sidebar">
+        <header className="workspace-tool-heading">
+          <strong>Browse files</strong>
+          <nav className="workspace-file-path" aria-label="Directory path">
+            <button type="button" className="text-button" title={workspacePath} disabled={busy || !directory} onClick={() => navigate(() => void browse(''))}>Root</button>
+            {folders.map((name, index) => <React.Fragment key={index}><span aria-hidden="true">/</span>
+              <button type="button" className="text-button" disabled={busy || index === folders.length - 1} onClick={() => navigate(() => void browse(folders.slice(0, index + 1).join('/')))}>{name}</button>
+            </React.Fragment>)}
+          </nav>
+        </header>
+        <nav className="workspace-tool-list" aria-label="Workspace entries">
+          {entries.map(entry => {
+            const path = directory ? `${directory}/${entry.name}` : entry.name;
+            const unavailable = !entry.isDirectory && !entry.readable;
+            return <button type="button" key={entry.name} disabled={busy || unavailable} aria-current={path === selected ? 'true' : undefined}
+              onClick={() => { if (path !== selected) navigate(() => entry.isDirectory ? void browse(path) : void openFile(entry.name)); }}>
+              <Icon name={entry.isDirectory ? 'folder' : 'file'} />
+              <span>{entry.name}</span>
+              {unavailable && <small>Unavailable</small>}
+            </button>;
+          })}
+          {!entries.length && <p role="status">{loading ? 'Loading directory…' : !error && 'Empty directory.'}</p>}
+        </nav>
+      </aside>
+      <div className="workspace-tool-preview">
+        {selected && <header className="workspace-tool-heading"><div className="workspace-tool-filename"><Icon name="file" /><strong title={selected}>{selected}</strong>{dirty && <small className="workspace-file-unsaved">Unsaved</small>}</div>
+          <button type="button" className="outline-button" disabled={!dirty || busy} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
+        </header>}
+        {error && <p className="action-error" role="alert">{error}</p>}
+        {selected ? <textarea className="workspace-tool-code" aria-label="File contents" value={content} readOnly={busy} spellCheck={false} onChange={event => setContent(event.target.value)} />
+          : <div className="workspace-tool-empty"><Icon name="file" /><strong>{loading && entries.length ? 'Opening file…' : 'Select a file'}</strong><p>Choose a text file to view or edit it.</p></div>}
+      </div>
     </div>
-    {confirming && <div className="dialog-backdrop"><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="unsaved-title">
-      <h2 id="unsaved-title">Unsaved changes</h2><p>Save changes to {selected} before leaving?</p>
-      <button className="primary-button" disabled={saving} onClick={() => void saveAndContinue()}>{saving ? 'Saving…' : 'Save'}</button>
-      <button className="outline-button" onClick={() => { const action = pendingNavigation?.proceed; setConfirming(false); setPendingNavigation(null); setDirty(false); action?.(); }}>Discard</button>
-      <button className="outline-button" onClick={() => { const cancel = pendingNavigation?.cancel; setConfirming(false); setPendingNavigation(null); cancel?.(); }}>Cancel</button>
-    </section></div>}
+    {pendingNavigation && createPortal(<dialog className="workspace-unsaved-dialog" ref={confirmDialog} aria-labelledby={unsavedTitle}
+      onCancel={event => { event.preventDefault(); if (!saving) cancelNavigation(); }}>
+      <h2 id={unsavedTitle}>Unsaved changes</h2><p>Save changes to {selected} before leaving?</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="workspace-unsaved-actions">
+        <button className="outline-button" autoFocus disabled={saving} onClick={cancelNavigation}>Cancel</button>
+        <button className="outline-button" disabled={saving} onClick={() => { setPendingNavigation(null); setContent(savedContent); pendingNavigation.proceed(); }}>Discard</button>
+        <button className="primary-button" disabled={saving} onClick={() => void saveAndContinue()}>{saving ? 'Saving…' : 'Save'}</button>
+      </div>
+    </dialog>, document.body)}
   </section>;
 }
