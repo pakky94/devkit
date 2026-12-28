@@ -26,6 +26,10 @@ internal static partial class ProjectSetup
     private static readonly Asset[] AgentAssets = HarnessSupport.All
         .Select(harness => new Asset(HarnessSupport.AgentTarget(harness, GlobalAgents.KbManager), GlobalAgents.KbManagerSource))
         .ToArray();
+    private static readonly Asset[] OfficeImoCodeModeAssets =
+    [
+        new(HarnessSupport.SkillTarget(HarnessSupport.OpenCode, "officeimo"), "skills/officeimo/SKILL.md")
+    ];
     private static readonly Dictionary<string, Asset[]> Bundles = new(StringComparer.Ordinal)
     {
         ["ponytail"] = BundleAssetsFor("ponytail",
@@ -368,6 +372,9 @@ internal static partial class ProjectSetup
             McpModes = mcpModes
         };
         var plan = new List<Change>();
+        if (HasOfficeImoCodeMode(original.McpModes) && !HasOfficeImoCodeMode(next.McpModes))
+            foreach (var asset in OfficeImoCodeModeAssets)
+                PlanAssetRemoval(root, asset.Target, asset.ManagedBlock, original, plan);
         string? kbSummary = null;
         if (includeKb || (interactive && !original.KnowledgeBase))
         {
@@ -411,6 +418,8 @@ internal static partial class ProjectSetup
         if (next.KbManagerAgent)
             selectedAssets.AddRange(AgentAssets.Where(asset =>
                 projectHarnesses.Any(harness => asset.Target == HarnessSupport.AgentTarget(harness, GlobalAgents.KbManager))));
+        if (HasOfficeImoCodeMode(next.McpModes))
+            selectedAssets.AddRange(OfficeImoCodeModeAssets);
         foreach (var (name, assets) in Bundles)
             if (selectedBundles.Contains(name) || assets.Any(asset => original.Assets.ContainsKey(asset.Target)))
                 selectedAssets.AddRange(assets.Where(asset => projectHarnesses.Any(harness =>
@@ -504,6 +513,9 @@ internal static partial class ProjectSetup
         var (manifest, _) = ReadManifest<Manifest>(FileTarget(root, ManifestPath));
         return manifest?.McpModes?.GetValueOrDefault(name) ?? "direct";
     }
+
+    private static bool HasOfficeImoCodeMode(Dictionary<string, string>? modes) =>
+        modes?.GetValueOrDefault(McpIntegrations.Name) is "codemode" or "both";
 
     internal static void PlanMcpModeRemoval(string root, List<Change> plan, IReadOnlyCollection<string> names)
     {
@@ -641,7 +653,8 @@ internal static partial class ProjectSetup
             throw new IOException("No devkit manifest found. Run devkit init first.");
         var legacyKbSkillTarget = Array.Find(LegacyKbSkillTargets, manifest.Assets.ContainsKey);
         var rename = legacyKbSkillTarget is null ? null : new AssetRename(legacyKbSkillTarget, KbSkillTarget, "AGENTS.md");
-        var assets = KbAssets.Concat(AgentAssets).Concat(Bundles.Values.SelectMany(bundle => bundle));
+        var assets = KbAssets.Concat(AgentAssets).Concat(OfficeImoCodeModeAssets)
+            .Concat(Bundles.Values.SelectMany(bundle => bundle));
         return Refresh(root, manifestFile, manifest, manifestText, dryRun, target =>
         {
             var asset = assets.FirstOrDefault(entry => entry.Target == target)

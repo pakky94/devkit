@@ -15,7 +15,7 @@ internal static partial class ProjectSetup
         yield return new("--agent", GlobalAgents.KbManager, "KB manager agent for supported harnesses", AgentAssets);
         foreach (var (name, assets) in Bundles)
             yield return new("--bundle", name, $"{name} project bundle", assets);
-        yield return new("--mcp", McpIntegrations.Name, "OfficeIMO document MCP server", []);
+        yield return new("--mcp", McpIntegrations.Name, "OfficeIMO document MCP server", OfficeImoCodeModeAssets);
         yield return new("--mcp", McpIntegrations.JiraName, "Read-only Jira MCP server", []);
     }
 
@@ -88,7 +88,7 @@ internal static partial class ProjectSetup
 
         var root = RequireGitRoot();
         var plan = new List<Change>();
-        if (selected.Any(feature => feature.Option != "--mcp"))
+        if (selected.Any(feature => feature.Assets.Length > 0))
             PlanGuidanceRemoval(root, selected, plan);
         if (selected.Any(feature => feature is { Option: "--mcp", Name: McpIntegrations.Name }))
             McpIntegrations.PlanProjectRemoval(root, plan);

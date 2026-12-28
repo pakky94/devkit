@@ -58,6 +58,8 @@ Code-mode discovery and invocation are limited to servers configured for code-mo
 
 Code-mode does not change the behavior or authorization of an exposed MCP tool. A tool retains its existing read or write behavior and its own permission checks.
 
+When OfficeIMO is configured for code-mode, project setup installs the OfficeIMO skill into OpenCode's project skill directory. It explains how to discover OfficeIMO tools and call them through the direct `codemode_execute` interface. Switching OfficeIMO to direct-only mode or removing the OfficeIMO integration removes the managed skill; `devkit update` refreshes it with the other managed assets.
+
 Devkit registers its gateway with `mcp.servers.codemode.codemode: false` so OpenCode exposes `codemode_execute` directly. The call accepts `{"code": "..."}` and optional `timeoutSeconds` without an outer OpenCode script. Rerunning `devkit init . --harness opencode` updates a previously managed gateway registration if it has no local edits.
 
 The `execute` tool applies a default timeout of 300 seconds. A call may pass `timeoutSeconds` from 1 through 3,600; the server rejects values outside that range and enforces the hard maximum.
@@ -65,5 +67,7 @@ The `execute` tool applies a default timeout of 300 seconds. A call may pass `ti
 **Scenario:** Given OfficeIMO is configured for code-mode and Jira is configured for direct use only, when an agent script discovers available MCP tools, it sees OfficeIMO's tools but not Jira's. If it calls an OfficeIMO write tool, that tool retains its existing write behavior.
 
 **Scenario:** Given OfficeIMO is configured for code-mode, when a script calls `tools.list({server: "officeimo", query: "inspect"})`, it receives compact matching summaries without input schemas. Setting `includeSchema: true` includes them. A call to `tools.officeimo.inspect({path: "..."})` invokes the exact `officeimo_inspect` tool, and `console.log("checked", path)` is returned in order with the result, subject to the log-size limit.
+
+**Scenario:** Given OfficeIMO is configured for code-mode in an OpenCode project, when `devkit init` applies the setup, the project receives the OfficeIMO skill with the managed assets. Switching the integration to direct-only or removing it removes that skill.
 
 The first code-mode runtime spike uses Jint. This is an evaluation choice, not a production security guarantee; the implementation must verify the host API boundary and timeout enforcement. The spike also limits each script to 100 MCP calls, 1,000,000 characters, and 4 MiB JSON inputs/results, and configures Jint with a 64 MiB memory limit and a statement budget.

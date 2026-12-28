@@ -5,6 +5,40 @@ namespace Devkit.Cli.Tests;
 public sealed class CodeModeMcpTests
 {
     [Fact]
+    public async Task OfficeImoCodeModeInstallsAndRemovesItsProjectSkill()
+    {
+        using var workspace = new CliWorkspace();
+        var skillPath = Path.Combine(workspace.Root, ".agents", "skills", "officeimo", "SKILL.md");
+
+        var install = await workspace.Run(workspace.Root, "init", workspace.Root,
+            "--harness", "opencode", "--mcp", "officeimo", "--root", ".",
+            "--mcp-mode", "officeimo", "codemode");
+        install.AssertExitCode(0);
+        Assert.True(File.Exists(skillPath));
+        Assert.Contains("codemode_execute", await File.ReadAllTextAsync(skillPath, TestContext.Current.CancellationToken));
+        Assert.Contains(".agents/skills/officeimo/SKILL.md",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, ".devkit", "project.json"),
+                TestContext.Current.CancellationToken));
+
+        var update = await workspace.Run(workspace.Root, "update");
+        update.AssertExitCode(0);
+
+        var switchToDirect = await workspace.Run(workspace.Root, "init", workspace.Root,
+            "--harness", "opencode", "--mcp-mode", "officeimo", "direct");
+        switchToDirect.AssertExitCode(0);
+        Assert.False(File.Exists(skillPath));
+
+        var switchBackToCodeMode = await workspace.Run(workspace.Root, "init", workspace.Root,
+            "--harness", "opencode", "--mcp-mode", "officeimo", "codemode");
+        switchBackToCodeMode.AssertExitCode(0);
+        Assert.True(File.Exists(skillPath));
+
+        var remove = await workspace.Run(workspace.Root, "remove", "--mcp", "officeimo");
+        remove.AssertExitCode(0);
+        Assert.False(File.Exists(skillPath));
+    }
+
+    [Fact]
     public async Task ProjectInitCanRegisterJiraForCodeModeWithoutDirectExposure()
     {
         using var workspace = new CliWorkspace();
