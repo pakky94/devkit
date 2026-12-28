@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import { SessionComposer } from './SessionComposer';
+import { MarkdownContent } from './MarkdownContent';
 import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, ToolInvocation } from './types';
 import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from './transcript';
 
@@ -141,7 +142,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
           <div className="message-content"><h3>{block.message.role === 'user' ? 'You' : 'OpenCode'}</h3>
             {block.message.kind === 'compaction'
               ? <CompactionSummary text={block.message.text} />
-              : <p>{block.message.text}</p>}
+              : <MarkdownContent text={block.message.text} />}
           </div>
         </article>
         : <article className="message tool-group-message" key={`tools:${block.tools[0]?.key}`}>
@@ -160,7 +161,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
 export function CompactionSummary({ text }: { text: string }) {
   return <details className="compaction-summary">
     <summary>Compaction summary</summary>
-    <p>{text}</p>
+    <MarkdownContent text={text} />
   </details>;
 }
 
@@ -168,8 +169,8 @@ export function ToolCallView({ tool }: { tool: ToolInvocation }) {
   return <details className="tool-call">
     <summary><Icon name="terminal" /><strong>{tool.name}</strong><span className={`tool-call-status ${tool.status}`}>{tool.status}</span></summary>
     <div className="tool-call-body">
-      {tool.input && <><span>INPUT</span><pre>{tool.input}</pre></>}
-      {tool.output && <><span>OUTPUT</span><pre>{tool.output}</pre></>}
+      {tool.input && <><span>INPUT</span><pre><code>{tool.input}</code></pre></>}
+      {tool.output && <><span>OUTPUT</span><pre><code>{tool.output}</code></pre></>}
     </div>
   </details>;
 }
@@ -187,8 +188,8 @@ function ToolCallContent({ tool }: { tool: ToolInvocation }) {
   return <details className="tool-call-content">
     <summary><strong>{tool.name}</strong><span className={`tool-call-status ${tool.status}`}>{tool.status}</span></summary>
     <div className="tool-call-body">
-      {tool.input && <><span>INPUT</span><pre>{tool.input}</pre></>}
-      {tool.output && <><span>OUTPUT</span><pre>{tool.output}</pre></>}
+      {tool.input && <><span>INPUT</span><pre><code>{tool.input}</code></pre></>}
+      {tool.output && <><span>OUTPUT</span><pre><code>{tool.output}</code></pre></>}
     </div>
   </details>;
 }

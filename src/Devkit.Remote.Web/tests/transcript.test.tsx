@@ -53,6 +53,8 @@ describe('tool call rendering', () => {
     expect(markup).not.toContain('<details class="tool-call" open');
     expect(markup).toContain('bash');
     expect(markup).toContain('/repo');
+    expect(markup).toContain('<pre><code>{&quot;command&quot;:&quot;pwd&quot;}</code></pre>');
+    expect(markup).toContain('<pre><code>/repo</code></pre>');
   });
 
   it('renders consecutive tool calls inside one collapsed group', () => {

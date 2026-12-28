@@ -260,12 +260,30 @@ a { color: inherit; text-decoration: none; }
 .message-content { min-width: 0; flex: 1; }
 .message.from-user { flex-direction: row-reverse; }
 .message.from-user .message-content { max-width: min(80%, 760px); flex: 0 1 auto; padding: 9px 12px; border: 1px solid #e3e9e1; border-radius: 8px 8px 2px 8px; background: #f3f6f1; text-align: left; }
+.markdown-body { min-width: 0; color: #505750; font-size: 10px; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 { margin: 13px 0 5px; color: #424b42; font-weight: 600; line-height: 1.35; }
+.markdown-body h1 { font-size: 16px; }.markdown-body h2 { font-size: 14px; }.markdown-body h3 { font-size: 12px; }.markdown-body h4 { font-size: 10px; }
+.markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body blockquote, .markdown-body table, .markdown-body pre { margin: 7px 0; }
+.markdown-body ul, .markdown-body ol { padding-left: 21px; }
+.markdown-body li + li { margin-top: 3px; }
+.markdown-body a { color: #557a59; text-decoration: underline; text-underline-offset: 2px; }
+.markdown-body blockquote { padding: 2px 0 2px 10px; border-left: 2px solid #c9d8c6; color: #758075; }
+.markdown-body :not(pre) > code { padding: 1px 4px; border-radius: 3px; color: #4b624d; background: #edf2eb; font-family: var(--mono); font-size: .92em; }
+.markdown-body pre { max-width: 100%; overflow: auto; padding: 9px 10px; border: 1px solid #e6ebe4; border-radius: 5px; color: #465547; background: #f5f7f4; }
+.markdown-body pre code { color: inherit; background: transparent; font-family: var(--mono); font-size: 9px; line-height: 1.55; white-space: pre; }
+.markdown-body table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.markdown-body th, .markdown-body td { padding: 5px 8px; border: 1px solid #e1e7df; text-align: left; }
+.markdown-body th { color: #566a57; background: #f3f6f2; font-weight: 600; }
+.markdown-body hr { height: 1px; margin: 12px 0; border: 0; background: #e8ece6; }
+.markdown-body input[type="checkbox"] { margin-right: 5px; accent-color: #6f9572; }
+.compaction-summary .markdown-body { margin: 0 9px 9px 21px; padding-top: 7px; border-top: 1px solid #e9ede7; }
 .compaction-summary { margin-top: 5px; border: 1px solid #e3e8e1; border-radius: 5px; background: #fafbf9; }
 .compaction-summary > summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; color: #687568; cursor: pointer; list-style: none; font-size: 9px; }
 .compaction-summary > summary::-webkit-details-marker { display: none; }
 .compaction-summary > summary::before { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid #8a9689; content: ''; transition: transform .12s ease; }
 .compaction-summary[open] > summary::before { transform: rotate(90deg); }
-.compaction-summary > p { margin: 0 9px 9px 21px; padding-top: 7px; border-top: 1px solid #e9ede7; }
 .tool-call { margin-top: 8px; overflow: hidden; border: 1px solid #e3e8e1; border-radius: 5px; background: #fafbf9; }
 .tool-call summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; color: #687568; cursor: pointer; list-style: none; }
 .tool-call summary::-webkit-details-marker { display: none; }
@@ -293,7 +311,8 @@ a { color: inherit; text-decoration: none; }
 .tool-call-content > summary > strong { color: #4c594c; font-family: var(--mono); font-size: 8px; font-weight: 500; }
 .tool-call-body { display: grid; gap: 4px; padding: 1px 8px 8px; }
 .tool-call-body > span { margin-top: 5px; color: #8d978b; font-size: 7px; letter-spacing: .08em; }
-.tool-call-body pre { max-height: 260px; overflow: auto; margin: 0; padding: 7px; border-radius: 4px; color: #506050; background: #f0f3ef; font-family: var(--mono); font-size: 8px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-call-body pre { max-height: 260px; overflow: auto; margin: 0; padding: 7px; border-radius: 4px; color: #506050; background: #f0f3ef; font-family: var(--mono); font-size: 9px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-call-body pre code { font-family: var(--mono); font-size: inherit; }
 .workspace-empty-pane { display: flex; align-items: center; justify-content: center; min-height: 160px; flex: 1; flex-direction: column; gap: 7px; color: #889488; text-align: center; }
 .workspace-empty-pane .icon { width: 20px; height: 20px; color: #88a489; }
 .workspace-empty-pane strong { color: #5a685a; font-size: 11px; }
