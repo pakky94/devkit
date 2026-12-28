@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import { SessionComposer } from './SessionComposer';
@@ -168,30 +168,23 @@ export function AgentWindow({ session, sessionId, error, children = [], children
 }
 
 function SubagentsList({ subagents, unavailable, onOpenSession }: { subagents: SessionEntry[]; unavailable: boolean; onOpenSession?: (session: SessionEntry) => void }) {
-  const [isOpen, setIsOpen] = useState(false);
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setIsOpen(false); };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen]);
+  const popoverId = useId();
+  const popover = useRef<HTMLElement>(null);
   return <>
-    <button type="button" className="composer-tool" aria-haspopup="dialog" onClick={() => setIsOpen(true)}>Subagents{!unavailable && <span className="composer-tool-value">{subagents.length}</span>}</button>
-    {isOpen && <div className="subagent-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsOpen(false); }}>
-      <section className="subagent-dialog" role="dialog" aria-modal="true" aria-label="Subagent sessions">
-        <header className="subagent-dialog-head"><div><strong>Subagent sessions</strong><span>Select a session to open it in a workspace tab</span></div>
-          <button type="button" aria-label="Close subagent sessions" onClick={() => setIsOpen(false)}>×</button></header>
-        <div className="subagent-list-body">
-          {unavailable ? <p role="status">Subagent status is unavailable.</p>
-            : subagents.length === 0 ? <p role="status">No subagents.</p>
-              : <ul>{subagents.map(child => <li key={child.id}>
-                <button type="button" className="subagent-open" disabled={!onOpenSession} onClick={() => { onOpenSession?.(child); setIsOpen(false); }}>
-                  <span>{child.title}</span><span className={`run-pill ${child.status === 'running' ? 'is-running' : ''}`}><i />{child.status}</span>
-                </button>
-              </li>)}</ul>}
-        </div>
-      </section>
-    </div>}
+    <button type="button" className="composer-tool" aria-haspopup="dialog" popoverTarget={popoverId}>Subagents{!unavailable && <span className="composer-tool-value">{subagents.length}</span>}</button>
+    <section id={popoverId} ref={popover} className="composer-popover subagent-dialog" popover="auto" role="dialog" aria-labelledby={`${popoverId}-title`}>
+      <header className="subagent-dialog-head"><div><strong id={`${popoverId}-title`}>Subagent sessions</strong><span>Select a session to open it in a workspace tab</span></div>
+        <button type="button" aria-label="Close subagent sessions" popoverTarget={popoverId} popoverTargetAction="hide">×</button></header>
+      <div className="subagent-list-body">
+        {unavailable ? <p role="status">Subagent status is unavailable.</p>
+          : subagents.length === 0 ? <p role="status">No subagents.</p>
+            : <ul>{subagents.map(child => <li key={child.id}>
+              <button type="button" className="subagent-open" disabled={!onOpenSession} onClick={() => { popover.current?.hidePopover(); onOpenSession?.(child); }}>
+                <span>{child.title}</span><span className={`run-pill ${child.status === 'running' ? 'is-running' : ''}`}><i />{child.status}</span>
+              </button>
+            </li>)}</ul>}
+      </div>
+    </section>
   </>;
 }
 

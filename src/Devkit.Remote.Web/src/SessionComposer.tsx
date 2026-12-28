@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
@@ -29,8 +29,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
   const [modelOverride, setModelOverride] = useState('');
   const [agentOverride, setAgentOverride] = useState('');
   const [variantOverride, setVariantOverride] = useState<string | null>(null);
-  const usageDialog = useRef<HTMLDialogElement>(null);
-  const usageTitle = useId();
+  const usageId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,17 +173,17 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
         <span className="composer-settings-hint">{pending === 'settings' ? 'Updating session…' : optionsError ? 'Settings unavailable' : ''}</span>
         <div className="composer-tools">
           {subagentsControl}
-          <button type="button" className="composer-tool" aria-haspopup="dialog" aria-label="Usage details" onClick={() => usageDialog.current?.showModal()}>
+          <button type="button" className="composer-tool" aria-haspopup="dialog" aria-label="Usage details" popoverTarget={usageId}>
             Usage{usagePercent !== null && <span className="composer-tool-value">{usagePercent}%</span>}
           </button>
         </div>
       </div>
       {optionsError && <p className="composer-error" role="status">{optionsError}</p>}
     </form>
-    <dialog className="usage-dialog" ref={usageDialog} aria-labelledby={usageTitle}>
+    <div id={usageId} className="composer-popover" popover="auto" role="dialog" aria-labelledby={`${usageId}-title`}>
       <header className="usage-dialog-head">
-        <h3 id={usageTitle}>Usage details</h3>
-        <button type="button" aria-label="Close usage details" onClick={() => usageDialog.current?.close()}>×</button>
+        <h3 id={`${usageId}-title`}>Usage details</h3>
+        <button type="button" aria-label="Close usage details" popoverTarget={usageId} popoverTargetAction="hide">×</button>
       </header>
       <div className="usage-details">
           <div className="usage-context">
@@ -202,7 +201,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
             </> : <small>Token details appear after an assistant reply.</small>}
           </div>
       </div>
-    </dialog>
+    </div>
     {error && <p className="action-error composer-error" role="alert">{error}</p>}
   </div>;
 }

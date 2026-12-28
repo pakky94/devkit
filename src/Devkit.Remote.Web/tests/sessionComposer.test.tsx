@@ -48,16 +48,12 @@ describe('session composer settings and usage', () => {
     expect((screen.getByLabelText('Session agent') as HTMLSelectElement).selectedOptions[0].text).toBe('Build');
     const usageButton = screen.getByRole('button', { name: 'Usage details' });
     expect(usageButton.textContent).toContain('40%');
-    const usage = document.querySelector('dialog')!;
-    // jsdom does not implement native dialog methods.
-    usage.showModal = () => usage.setAttribute('open', '');
-    usage.close = () => usage.removeAttribute('open');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(usageButton);
-    expect(screen.getByRole('dialog', { name: 'Usage details' })).toBe(usage);
+    const usage = document.getElementById(usageButton.getAttribute('popovertarget')!);
+    expect(usage?.getAttribute('popover')).toBe('auto');
     expect(screen.getByText(/Cache read .* · write 500/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close usage details' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const closeUsage = usage?.querySelector('[aria-label="Close usage details"]');
+    expect(closeUsage?.getAttribute('popovertarget')).toBe(usage?.id);
+    expect(closeUsage?.getAttribute('popovertargetaction')).toBe('hide');
 
     fireEvent.change(screen.getByLabelText('Thinking level'), { target: { value: 'high' } });
     await waitFor(() => expect(calls.some(call => call.url.endsWith('/model') && JSON.stringify(call.body).includes('"variant":"high"'))).toBe(true));

@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('session transcript history', () => {
-  it('opens a scrollable subagent list dialog and opens the chosen session', () => {
+  it('lists subagents in a popover and opens the chosen session', () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true, status: 200, json: async () => ({ models: [], agents: [] }),
@@ -37,19 +37,19 @@ describe('session transcript history', () => {
     const session: SessionEntry = { id: 'ses_parent', title: 'Parent', directory: '/repo', status: 'idle' };
     const child: SessionEntry = { id: 'ses_child', title: 'Research task', directory: '/repo', status: 'running' };
     const onOpenSubagent = vi.fn();
-    const { container, getByText } = render(<AgentWindow session={session} sessionId={session.id} children={[child]} onOpenSubagent={onOpenSubagent} />);
+    const { getByText } = render(<AgentWindow session={session} sessionId={session.id} children={[child]} onOpenSubagent={onOpenSubagent} />);
     act(() => MockWebSocket.instances[0]?.sendSnapshot({
       sessions: [session], selected: { session, messages: [], requests: [], olderCursor: null },
       selectionUnavailable: false, children: [child], childrenUnavailable: false,
     }));
 
-    expect(getByText('Subagents')).toBeTruthy();
-    fireEvent.click(getByText('Subagents'));
-    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+    const popover = document.getElementById(getByText('Subagents').getAttribute('popovertarget')!)!;
+    expect(popover.getAttribute('popover')).toBe('auto');
+    popover.hidePopover = vi.fn();
     expect(getByText('running')).toBeTruthy();
     fireEvent.click(getByText('Research task'));
     expect(onOpenSubagent).toHaveBeenCalledWith(child);
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(popover.hidePopover).toHaveBeenCalledOnce();
   });
 
   it('shows a child transcript without a composer', () => {
