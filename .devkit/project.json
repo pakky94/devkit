@@ -13,5 +13,8 @@
   },
   "harnesses": [
     "opencode"
-  ]
+  ],
+  "mcpModes": {
+    "officeimo": "codemode"
+  }
 }

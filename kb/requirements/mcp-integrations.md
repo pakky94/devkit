@@ -54,12 +54,16 @@ See the [integration decision](../decisions/curate-mcp-integrations.md) for the 
 
 Code-mode is initially an OpenCode capability. During project setup, users configure each Devkit-managed MCP server for direct agent use, code-mode use, both, or neither. The scripted form is `devkit init ... --mcp-mode <officeimo|jira> <direct|codemode|both|none>`; installing a server with `--mcp <name>` defaults it to direct use. Interactive setup offers separate direct and code-mode choices. The first spike supports OfficeIMO and Jira only.
 
-Code-mode discovery and invocation are limited to servers configured for code-mode; direct-only and disabled servers are not visible through code-mode. Scripts use `tools.list()` to discover tools and `tools.call(server, tool, args)` to invoke one. Scripts cannot connect to arbitrary servers or use filesystem, network, process, or other host APIs directly.
+Code-mode discovery and invocation are limited to servers configured for code-mode; direct-only and disabled servers are not visible through code-mode. Scripts can discover compact tool summaries with `tools.list({server, query, limit})`; set `includeSchema: true` to include input schemas. A server-scoped helper such as `tools.officeimo.inspect(args)` invokes its matching tool, with the server prefix removed from the method name when present. `tools.call(server, tool, args)` remains available for exact tool names and compatibility. Scripts are synchronous; top-level `await` is not supported. `console.log(...)` captures ordered, bounded messages that are returned alongside the script result. Scripts cannot connect to arbitrary servers or use filesystem, network, process, or other host APIs directly.
 
 Code-mode does not change the behavior or authorization of an exposed MCP tool. A tool retains its existing read or write behavior and its own permission checks.
+
+Devkit registers its gateway with `mcp.servers.codemode.codemode: false` so OpenCode exposes `codemode_execute` directly. The call accepts `{"code": "..."}` and optional `timeoutSeconds` without an outer OpenCode script. Rerunning `devkit init . --harness opencode` updates a previously managed gateway registration if it has no local edits.
 
 The `execute` tool applies a default timeout of 300 seconds. A call may pass `timeoutSeconds` from 1 through 3,600; the server rejects values outside that range and enforces the hard maximum.
 
 **Scenario:** Given OfficeIMO is configured for code-mode and Jira is configured for direct use only, when an agent script discovers available MCP tools, it sees OfficeIMO's tools but not Jira's. If it calls an OfficeIMO write tool, that tool retains its existing write behavior.
+
+**Scenario:** Given OfficeIMO is configured for code-mode, when a script calls `tools.list({server: "officeimo", query: "inspect"})`, it receives compact matching summaries without input schemas. Setting `includeSchema: true` includes them. A call to `tools.officeimo.inspect({path: "..."})` invokes the exact `officeimo_inspect` tool, and `console.log("checked", path)` is returned in order with the result, subject to the log-size limit.
 
 The first code-mode runtime spike uses Jint. This is an evaluation choice, not a production security guarantee; the implementation must verify the host API boundary and timeout enforcement. The spike also limits each script to 100 MCP calls, 1,000,000 characters, and 4 MiB JSON inputs/results, and configures Jint with a 64 MiB memory limit and a statement budget.

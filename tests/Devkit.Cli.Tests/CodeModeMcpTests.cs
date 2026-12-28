@@ -16,7 +16,8 @@ public sealed class CodeModeMcpTests
         var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace.Root, ".opencode", "opencode.jsonc"),
             TestContext.Current.CancellationToken));
         Assert.False(config.RootElement.GetProperty("mcp").GetProperty("servers").TryGetProperty("jira", out _));
-        Assert.True(config.RootElement.GetProperty("mcp").GetProperty("servers").TryGetProperty("codemode", out _));
+        Assert.False(config.RootElement.GetProperty("mcp").GetProperty("servers")
+            .GetProperty("codemode").GetProperty("codemode").GetBoolean());
 
         var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace.Root, ".devkit", "project.json"),
             TestContext.Current.CancellationToken));
@@ -31,7 +32,7 @@ public sealed class CodeModeMcpTests
             Path.Combine(workspace.Root, ".opencode", "opencode.jsonc"), TestContext.Current.CancellationToken));
         var bothServers = bothConfig.RootElement.GetProperty("mcp").GetProperty("servers");
         Assert.True(bothServers.TryGetProperty("jira", out _));
-        Assert.True(bothServers.TryGetProperty("codemode", out _));
+        Assert.False(bothServers.GetProperty("codemode").GetProperty("codemode").GetBoolean());
         var update = await workspace.Run(workspace.Root, "mcp", "update", "jira");
         update.AssertExitCode(0);
 
@@ -104,16 +105,31 @@ public sealed class CodeModeMcpTests
             Assert.Contains("jira:search_issues", resultText);
             Assert.DoesNotContain("officeimo:", resultText);
 
-            using var callResult = await CallAsync(4, "tools/call", new
+            using var ergonomicResult = await CallAsync(4, "tools/call", new
             {
                 name = "execute",
-                arguments = new { code = "return tools.call('jira', 'get_issue', {key: 'OPS-42'});" }
+                arguments = new
+                {
+                    code = "const found = tools.list({server: 'jira', query: 'issue'}); const detailed = tools.list({server: 'jira', query: 'get_issue', includeSchema: true}); console.log('Discovering Jira issue tools:', found.map(x => x.name)); return {names: found.map(x => x.name), hasSchema: !!detailed[0].inputSchema};"
+                }
+            });
+            var ergonomicText = ergonomicResult.RootElement.GetProperty("result").GetProperty("content")[0]
+                .GetProperty("text").GetString();
+            Assert.Contains("get_issue", ergonomicText);
+            Assert.Contains("search_issues", ergonomicText);
+            Assert.Contains("Discovering Jira issue tools", ergonomicText);
+            Assert.Contains("\"hasSchema\":true", ergonomicText);
+
+            using var callResult = await CallAsync(5, "tools/call", new
+            {
+                name = "execute",
+                arguments = new { code = "return tools.jira.get_issue({key: 'OPS-42'});" }
             });
             var callText = callResult.RootElement.GetProperty("result").GetProperty("content")[0]
                 .GetProperty("text").GetString();
             Assert.Contains("No Jira connections are approved", callText);
 
-            using var sandboxResult = await CallAsync(5, "tools/call", new
+            using var sandboxResult = await CallAsync(6, "tools/call", new
             {
                 name = "execute",
                 arguments = new { code = "return [typeof process, typeof require, typeof System, typeof fetch];" }
@@ -122,7 +138,7 @@ public sealed class CodeModeMcpTests
                 .GetProperty("text").GetString();
             Assert.Contains("[\"undefined\",\"undefined\",\"undefined\",\"undefined\"]", sandboxText);
 
-            using var timeoutResult = await CallAsync(6, "tools/call", new
+            using var timeoutResult = await CallAsync(7, "tools/call", new
             {
                 name = "execute",
                 arguments = new { code = "while (true) {}", timeoutSeconds = 1 }
@@ -131,7 +147,7 @@ public sealed class CodeModeMcpTests
                 .GetProperty("text").GetString();
             Assert.True(timeoutText?.Contains("timeout", StringComparison.OrdinalIgnoreCase), timeoutText);
 
-            using var invalidTimeout = await CallAsync(7, "tools/call", new
+            using var invalidTimeout = await CallAsync(8, "tools/call", new
             {
                 name = "execute",
                 arguments = new { code = "return 1;", timeoutSeconds = 3601 }

@@ -1,21 +1,17 @@
 {
   "mcp": {
     "servers": {
-      "officeimo": {
+      "codemode": {
         "type": "local",
         "command": [
-          "dotnet",
-          "dnx",
-          "OfficeIMO.Tool@4.0.1",
-          "--yes",
+          "devkit",
           "mcp",
           "serve",
-          "--stdio"
+          "codemode"
         ],
-        "environment": {
-          "OFFICEIMO_MCP_ALLOWED_ROOTS": "{file:./../.devkit/officeimo/roots}"
-        }
+        "codemode": false
       }
+
     }
   },
   "$schema": "https://opencode.ai/config.json"

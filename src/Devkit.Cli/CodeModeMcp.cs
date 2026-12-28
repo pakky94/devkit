@@ -18,6 +18,8 @@ internal static class CodeModeMcp
     private const int MaximumCodeCharacters = 1_000_000;
     private const int MaximumToolCalls = 100;
     private const int MaximumJsonBytes = 4 * 1024 * 1024;
+    private const int MaximumConsoleLogCharacters = 32_768;
+    private const int MaximumConsoleLogEntryCharacters = 8_192;
     private const string ManifestPath = ".devkit/codemode-mcp.json";
     private static readonly string[] ProjectConfigPaths =
         [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
@@ -64,7 +66,7 @@ internal static class CodeModeMcp
         var sourceText = staged >= 0 ? plan[staged].Content! : originalConfig?.Text ?? "{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n";
         var existingEntry = OpenCodeJson.Find(sourceText, ServerPath);
         string[] command = ["devkit", "mcp", "serve", "codemode"];
-        var value = JsonSerializer.Serialize(new { type = "local", command });
+        var value = JsonSerializer.Serialize(new { type = "local", command, codemode = false });
         var fingerprint = EntryFingerprint(value);
         if (existingEntry is not null &&
             (manifest is null || !manifest.Assets.TryGetValue(targetPath, out var saved) || EntryFingerprint(existingEntry) != saved))
@@ -108,9 +110,13 @@ internal static class CodeModeMcp
         var options = new McpServerOptions
         {
             ServerInfo = new Implementation { Name = "Devkit Code Mode", Version = "0.1" },
-            ServerInstructions = "Use execute to compose calls to the MCP tools listed by tools.list(). " +
+            ServerInstructions = "Use this server's execute tool (codemode_execute in OpenCode) to compose synchronous " +
+                "JavaScript calls. Use tools.list({server, query}) " +
+                "for compact discovery, tools.list({includeSchema: true}) for full schemas, and " +
+                "tools.<server>.<shortToolName>(args) for server-scoped calls. " +
+                "console.log(...) entries are returned with the script result. " +
                 "Only project-configured code-mode servers are available. Tool side effects and permissions are unchanged. " +
-                "JavaScript has no direct filesystem, network, process, or CLR APIs.",
+                "Top-level await is not supported. JavaScript has no direct filesystem, network, process, or CLR APIs.",
             ToolCollection = new()
         };
         options.ToolCollection.Add(McpServerTool.Create(tools.Execute));
@@ -123,8 +129,9 @@ internal static class CodeModeMcp
     {
         [McpServerTool(Name = "execute")]
         [System.ComponentModel.Description(
-            "Run JavaScript that may call tools.list() to discover configured code-mode MCP tools and " +
-            "tools.call(server, tool, args) to invoke one. Return a value from the script. " +
+            "Run synchronous JavaScript that can discover MCP tools with tools.list({server, query, includeSchema}), " +
+            "call tools with tools.<server>.<shortToolName>(args) or tools.call(server, tool, args), and emit " +
+            "debug messages with console.log(...). Returns the script result and captured logs. " +
             "Optional timeoutSeconds defaults to 300 and must be from 1 through 3600.")]
         public async Task<object> Execute(string code, int timeoutSeconds = DefaultTimeoutSeconds,
             CancellationToken cancellationToken = default)
@@ -139,11 +146,14 @@ internal static class CodeModeMcp
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             var toolCalls = 0;
+            var logs = new List<string>();
+            var loggedCharacters = 0;
+            var logsTruncated = false;
 
-            string ListTools()
+            string ListTools(string options)
             {
                 timeout.Token.ThrowIfCancellationRequested();
-                return gateway.ListToolsJsonAsync(timeout.Token).GetAwaiter().GetResult();
+                return gateway.ListToolsJson(options);
             }
 
             string CallTool(string server, string tool, string arguments)
@@ -156,6 +166,29 @@ internal static class CodeModeMcp
                 return gateway.CallToolJsonAsync(server, tool, arguments, timeout.Token).GetAwaiter().GetResult();
             }
 
+            void Log(string message)
+            {
+                if (logsTruncated)
+                    return;
+                var remaining = MaximumConsoleLogCharacters - loggedCharacters;
+                if (remaining <= 0)
+                {
+                    logsTruncated = true;
+                    return;
+                }
+
+                var maximumEntry = Math.Min(MaximumConsoleLogEntryCharacters, remaining);
+                if (message.Length > maximumEntry)
+                {
+                    message = message[..Math.Max(0, maximumEntry - 14)] + "… [truncated]";
+                    logsTruncated = true;
+                }
+                logs.Add(message);
+                loggedCharacters += message.Length;
+                if (loggedCharacters >= MaximumConsoleLogCharacters)
+                    logsTruncated = true;
+            }
+
             try
             {
                 var engine = new Engine(options => options
@@ -164,13 +197,38 @@ internal static class CodeModeMcp
                     .LimitRecursion(MaximumRecursionDepth)
                     .MaxStatements(MaximumStatements)
                     .LimitMemory(MaximumMemoryBytes));
-                engine.SetValue("__devkitListTools", (Func<string>)ListTools);
+                engine.SetValue("__devkitListTools", (Func<string, string>)ListTools);
                 engine.SetValue("__devkitCallTool", (Func<string, string, string, string>)CallTool);
+                engine.SetValue("__devkitLog", (Action<string>)Log);
                 engine.Execute("""
-                    const tools = Object.freeze({
-                      list: () => JSON.parse(__devkitListTools()),
+                    const tools = {
+                      list: (options = {}) => JSON.parse(__devkitListTools(JSON.stringify(options))),
                       call: (server, name, args = {}) =>
                         JSON.parse(__devkitCallTool(server, name, JSON.stringify(args)))
+                    };
+                    for (const tool of JSON.parse(__devkitListTools("{}"))) {
+                      const prefix = tool.server + "_";
+                      const shortName = tool.name.startsWith(prefix)
+                        ? tool.name.slice(prefix.length)
+                        : tool.name;
+                      (tools[tool.server] ??= {})[shortName] = (args = {}) =>
+                        JSON.parse(__devkitCallTool(tool.server, tool.name, JSON.stringify(args)));
+                    }
+                    for (const server of Object.keys(tools)) {
+                      if (server !== "list" && server !== "call")
+                        Object.freeze(tools[server]);
+                    }
+                    Object.freeze(tools);
+                    const console = Object.freeze({
+                      log: (...values) => __devkitLog(values.map(value => {
+                        if (typeof value === "string") return value;
+                        try {
+                          const json = JSON.stringify(value);
+                          return json === undefined ? String(value) : json;
+                        } catch {
+                          return String(value);
+                        }
+                      }).join(" "))
                     });
                     """);
                 var json = engine.Evaluate($"JSON.stringify((function(){{\n{code}\n}})())");
@@ -182,7 +240,7 @@ internal static class CodeModeMcp
                     using var document = JsonDocument.Parse(json.AsString());
                     output = document.RootElement.Clone();
                 }
-                return new { result = output };
+                return new { result = output, logs, logsTruncated };
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -248,27 +306,59 @@ internal static class CodeModeMcp
             }
         }
 
-        internal Task<string> ListToolsJsonAsync(CancellationToken cancellationToken)
+        internal string ListToolsJson(string optionsJson)
         {
+            using var optionsDocument = JsonDocument.Parse(optionsJson);
+            if (optionsDocument.RootElement.ValueKind != JsonValueKind.Object)
+                throw new McpException("Tool discovery options must be a JSON object.");
+
+            var options = optionsDocument.RootElement;
+            var serverFilter = options.TryGetProperty("server", out var serverValue) &&
+                serverValue.ValueKind == JsonValueKind.String ? serverValue.GetString() : null;
+            var query = options.TryGetProperty("query", out var queryValue) &&
+                queryValue.ValueKind == JsonValueKind.String ? queryValue.GetString() : null;
+            var includeSchema = options.TryGetProperty("includeSchema", out var schemaValue) &&
+                schemaValue.ValueKind == JsonValueKind.True;
+            var limit = options.TryGetProperty("limit", out var limitValue) &&
+                limitValue.TryGetInt32(out var requestedLimit) ? requestedLimit : 100;
+            if (limit is < 1 or > 500)
+                throw new McpException("Tool discovery limit must be between 1 and 500.");
+
             var result = new List<object>();
             foreach (var (serverName, server) in servers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
+                if (serverFilter is not null && !string.Equals(serverName, serverFilter, StringComparison.Ordinal))
+                    continue;
                 foreach (var tool in server.Tools.Values.OrderBy(tool => tool.Name, StringComparer.Ordinal))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    result.Add(new
-                    {
-                        server = serverName,
-                        name = tool.Name,
-                        description = tool.Description,
-                        inputSchema = tool.ProtocolTool.InputSchema
-                    });
+                    if (query is not null &&
+                        !tool.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                        !tool.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    result.Add(includeSchema
+                        ? (object)new
+                        {
+                            server = serverName,
+                            name = tool.Name,
+                            description = tool.Description,
+                            inputSchema = tool.ProtocolTool.InputSchema
+                        }
+                        : new
+                        {
+                            server = serverName,
+                            name = tool.Name,
+                            description = tool.Description
+                        });
+                    if (result.Count >= limit)
+                        break;
                 }
+                if (result.Count >= limit)
+                    break;
             }
             var json = JsonSerializer.Serialize(result, JsonOptions);
             if (Encoding.UTF8.GetByteCount(json) > MaximumJsonBytes)
                 throw new McpException($"MCP tool discovery exceeds the {MaximumJsonBytes}-byte code-mode limit.");
-            return Task.FromResult(json);
+            return json;
         }
 
         internal async Task<string> CallToolJsonAsync(string serverName, string toolName, string argumentsJson,
