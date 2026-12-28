@@ -46,12 +46,18 @@ describe('session composer settings and usage', () => {
     await screen.findByRole('option', { name: 'Model B' });
     expect((screen.getByLabelText('Session model') as HTMLSelectElement).selectedOptions[0].text).toBe('Model A');
     expect((screen.getByLabelText('Session agent') as HTMLSelectElement).selectedOptions[0].text).toBe('Build');
-    expect(screen.getByText('Context 40%')).toBeTruthy();
-    const usage = document.querySelector('.composer-usage');
-    expect(usage?.hasAttribute('open')).toBe(false);
-    fireEvent.click(screen.getByText('Usage details'));
-    expect(usage?.hasAttribute('open')).toBe(true);
+    const usageButton = screen.getByRole('button', { name: 'Usage details' });
+    expect(usageButton.textContent).toContain('40%');
+    const usage = document.querySelector('dialog')!;
+    // jsdom does not implement native dialog methods.
+    usage.showModal = () => usage.setAttribute('open', '');
+    usage.close = () => usage.removeAttribute('open');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(usageButton);
+    expect(screen.getByRole('dialog', { name: 'Usage details' })).toBe(usage);
     expect(screen.getByText(/Cache read .* · write 500/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close usage details' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Thinking level'), { target: { value: 'high' } });
     await waitFor(() => expect(calls.some(call => call.url.endsWith('/model') && JSON.stringify(call.body).includes('"variant":"high"'))).toBe(true));

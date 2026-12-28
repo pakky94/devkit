@@ -41,8 +41,6 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             var session = await ReadDataAsync<NativeSession>(path, cancellationToken);
             if (!IsValidSession(session))
                 throw new JsonException("OpenCode returned an invalid session.");
-            if (session.ParentId is not null)
-                return null;
             var messages = ReadMessagePageAsync(path, null, cancellationToken);
             var permissions = ReadDataAsync<NativePermission[]>(path + "/permission", cancellationToken);
             var forms = ReadDataAsync<NativeForm[]>(path + "/form", cancellationToken);
@@ -260,7 +258,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         new(session.Id, session.Title ?? "Untitled session", session.Location.Directory,
             active.ContainsKey(session.Id) ? "running" : session.Outcome ?? "idle",
             session.Model is null ? null : new ModelSelection(session.Model.Id, session.Model.ProviderId, session.Model.Variant),
-            session.Agent);
+            session.Agent, session.ParentId);
 
     private static bool IsValidSession(NativeSession? session) =>
         session is { } && !string.IsNullOrWhiteSpace(session.Id) &&
@@ -374,7 +372,8 @@ internal sealed record SessionEntry(
     string Directory,
     string Status,
     ModelSelection? Model = null,
-    string? Agent = null);
+    string? Agent = null,
+    string? ParentId = null);
 internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
 internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null, TokenUsage? Usage = null);
 internal sealed record TokenUsage(long Input, long Output, long Reasoning, long CacheRead, long CacheWrite);

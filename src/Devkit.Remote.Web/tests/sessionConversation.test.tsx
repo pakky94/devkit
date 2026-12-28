@@ -29,25 +29,41 @@ afterEach(() => {
 });
 
 describe('session transcript history', () => {
-  it('shows subagent identity and status without interaction controls', () => {
+  it('opens a scrollable subagent list dialog and opens the chosen session', () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true, status: 200, json: async () => ({ models: [], agents: [] }),
     }) as Response));
     const session: SessionEntry = { id: 'ses_parent', title: 'Parent', directory: '/repo', status: 'idle' };
     const child: SessionEntry = { id: 'ses_child', title: 'Research task', directory: '/repo', status: 'running' };
-    const { container, getByText } = render(<AgentWindow session={session} sessionId={session.id} children={[child]} />);
+    const onOpenSubagent = vi.fn();
+    const { container, getByText } = render(<AgentWindow session={session} sessionId={session.id} children={[child]} onOpenSubagent={onOpenSubagent} />);
     act(() => MockWebSocket.instances[0]?.sendSnapshot({
       sessions: [session], selected: { session, messages: [], requests: [], olderCursor: null },
       selectionUnavailable: false, children: [child], childrenUnavailable: false,
     }));
 
     expect(getByText('Subagents')).toBeTruthy();
-    expect(getByText('Research task')).toBeTruthy();
+    fireEvent.click(getByText('Subagents'));
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
     expect(getByText('running')).toBeTruthy();
-    const section = container.querySelector('.subagents-section');
-    expect(section?.querySelectorAll('button, a, input, textarea, select').length).toBe(0);
-    expect(section?.querySelector('[role="button"]')).toBeNull();
+    fireEvent.click(getByText('Research task'));
+    expect(onOpenSubagent).toHaveBeenCalledWith(child);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('shows a child transcript without a composer', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const child: SessionEntry = { id: 'ses_child', title: 'Research task', directory: '/repo', status: 'running', parentId: 'ses_parent' };
+    const { getByText, queryByRole } = render(<AgentWindow sessionId={child.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      sessions: [], selectionUnavailable: false,
+      selected: { session: child, messages: [{ id: 'message', role: 'assistant', text: 'Child transcript' }], requests: [], olderCursor: null },
+    }));
+
+    expect(getByText('Child transcript')).toBeTruthy();
+    expect(queryByRole('textbox')).toBeNull();
+    expect(queryByRole('button', { name: /Subagents/ })).toBeNull();
   });
 
   it('does not request older pages until the transcript is scrolled back', async () => {

@@ -183,7 +183,13 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
           {pane.id === layout.panes[0]?.id && createError && <p className="action-error" role="alert">{createError}</p>}
           <div className="workspace-window-content">
             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
-            {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow session={sessions.find(item => item.id === activeWindow.sessionId)} sessionId={activeWindow.sessionId} children={connection.snapshot?.children} childrenUnavailable={connection.snapshot?.childrenUnavailable} />}
+            {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow
+              session={sessions.find(item => item.id === activeWindow.sessionId)}
+              sessionId={activeWindow.sessionId}
+              children={connection.snapshot?.children}
+              childrenUnavailable={connection.snapshot?.childrenUnavailable}
+              onOpenSubagent={child => openSession(pane.id, child)}
+            />}
             {activeWindow?.kind === 'terminal' && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}>
               <TerminalPanel cwd={workspacePath} shellId={activeWindow.shellId} onShellId={(shellId: string | null) => updateLayout(current => ({
                 ...current,

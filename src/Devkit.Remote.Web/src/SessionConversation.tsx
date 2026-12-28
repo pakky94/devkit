@@ -8,8 +8,8 @@ import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages
 
 const LATEST_MESSAGE_SCROLL_TOLERANCE = 8;
 
-type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string; children?: SessionEntry[]; childrenUnavailable?: boolean };
-export function AgentWindow({ session, sessionId, error, children = [], childrenUnavailable = false }: AgentProps) {
+type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string; children?: SessionEntry[]; childrenUnavailable?: boolean; onOpenSubagent?: (session: SessionEntry) => void };
+export function AgentWindow({ session, sessionId, error, children = [], childrenUnavailable = false, onOpenSubagent }: AgentProps) {
   const [detail, setDetail] = useState<SessionDetails | null>(null);
   const [subagents, setSubagents] = useState<SessionEntry[]>(children);
   const [subagentsUnavailable, setSubagentsUnavailable] = useState(childrenUnavailable);
@@ -127,7 +127,8 @@ export function AgentWindow({ session, sessionId, error, children = [], children
   }, [detail, olderMessages, sessionId]);
 
   const activeSession = detail?.session ?? session;
-  if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p><section className="subagents-section" aria-label="Subagents"><h3>Subagents</h3><p role="status">Loading subagents…</p></section></div>;
+  if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
+  const readOnly = Boolean(detail.session.parentId);
   const blocks = buildTranscriptBlocks(mergeTranscriptMessages(olderMessages, detail.messages));
   return <div className="agent-window">
     <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
@@ -139,7 +140,9 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       }
     }}>
       {(historyCursor || historyLoading) && <div className="history-loader"><button type="button" onClick={() => void loadOlderMessages()} disabled={historyLoading}>{historyLoading ? 'Loading older messages…' : 'Load older messages'}</button>{historyError && <span role="alert">{historyError}</span>}</div>}
-      {detail.requests?.map(request => <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}
+      {detail.requests?.map(request => readOnly
+        ? <section className="action-request read-only-request" key={request.id}><span className="action-kind">{request.kind}</span><h3>{request.title}</h3><p>This request can only be answered from the parent session.</p></section>
+        : <RequestAction key={request.id} request={request} sessionId={detail.session.id} />)}
       {blocks.map(block => block.kind === 'message'
         ? <article className={`message ${block.message.role === 'user' ? 'from-user' : ''}`} key={block.message.id}>
           <div className="message-avatar">{block.message.role === 'user' ? 'Y' : 'O'}</div>
@@ -158,16 +161,38 @@ export function AgentWindow({ session, sessionId, error, children = [], children
           </div>
         </article>)}
     </div>
-    <section className="subagents-section" aria-label="Subagents">
-      <h3>Subagents</h3>
-      {subagentsUnavailable
-        ? <p role="status">Subagent status is unavailable.</p>
-        : subagents.length === 0
-          ? <p role="status">No subagents.</p>
-          : <ul>{subagents.map(child => <li key={child.id}><span>{child.title}</span><span className={`run-pill ${child.status === 'running' ? 'is-running' : ''}`}><i />{child.status}</span></li>)}</ul>}
-    </section>
-    <SessionComposer session={detail.session} latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined} />
+    {!readOnly && <SessionComposer session={detail.session}
+      latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined}
+      subagentsControl={<SubagentsList subagents={subagents} unavailable={subagentsUnavailable} onOpenSession={onOpenSubagent} />} />}
   </div>;
+}
+
+function SubagentsList({ subagents, unavailable, onOpenSession }: { subagents: SessionEntry[]; unavailable: boolean; onOpenSession?: (session: SessionEntry) => void }) {
+  const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setIsOpen(false); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+  return <>
+    <button type="button" className="composer-tool" aria-haspopup="dialog" onClick={() => setIsOpen(true)}>Subagents{!unavailable && <span className="composer-tool-value">{subagents.length}</span>}</button>
+    {isOpen && <div className="subagent-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsOpen(false); }}>
+      <section className="subagent-dialog" role="dialog" aria-modal="true" aria-label="Subagent sessions">
+        <header className="subagent-dialog-head"><div><strong>Subagent sessions</strong><span>Select a session to open it in a workspace tab</span></div>
+          <button type="button" aria-label="Close subagent sessions" onClick={() => setIsOpen(false)}>×</button></header>
+        <div className="subagent-list-body">
+          {unavailable ? <p role="status">Subagent status is unavailable.</p>
+            : subagents.length === 0 ? <p role="status">No subagents.</p>
+              : <ul>{subagents.map(child => <li key={child.id}>
+                <button type="button" className="subagent-open" disabled={!onOpenSession} onClick={() => { onOpenSession?.(child); setIsOpen(false); }}>
+                  <span>{child.title}</span><span className={`run-pill ${child.status === 'running' ? 'is-running' : ''}`}><i />{child.status}</span>
+                </button>
+              </li>)}</ul>}
+        </div>
+      </section>
+    </div>}
+  </>;
 }
 
 export function CompactionSummary({ text }: { text: string }) {

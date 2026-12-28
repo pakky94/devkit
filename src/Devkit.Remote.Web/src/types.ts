@@ -30,6 +30,7 @@ export interface SessionEntry {
   status: string;
   model?: ModelSelection | null;
   agent?: string | null;
+  parentId?: string | null;
 }
 
 export interface ModelSelection {

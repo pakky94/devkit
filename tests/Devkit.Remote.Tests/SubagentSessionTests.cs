@@ -27,17 +27,17 @@ public sealed class SubagentSessionTests
     }
 
     [Fact]
-    public async Task Selecting_a_child_does_not_read_its_transcript_or_requests()
+    public async Task Selecting_a_child_returns_its_transcript_and_parent_id()
     {
         var handler = new ChildHandler();
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
 
         var snapshot = await new OpenCodeAdapter(http).ReadAsync("ses_live", TestContext.Current.CancellationToken);
 
-        Assert.Null(snapshot.Selected);
-        Assert.True(snapshot.SelectionUnavailable);
-        Assert.DoesNotContain(handler.Requests, uri => uri.Contains("/message", StringComparison.Ordinal));
-        Assert.DoesNotContain(handler.Requests, uri => uri.Contains("/permission", StringComparison.Ordinal));
+        Assert.False(snapshot.SelectionUnavailable);
+        Assert.Equal("ses_parent", snapshot.Selected?.Session.ParentId);
+        Assert.Equal("child transcript", Assert.Single(snapshot.Selected!.Messages).Text);
+        Assert.Equal(["ses_parent"], snapshot.Sessions.Select(session => session.Id));
     }
 
     [Fact]
@@ -171,6 +171,8 @@ public sealed class SubagentSessionTests
                 "/api/session/ses_parent/message" => """{"data":[]}""",
                 "/api/session/ses_parent/permission" or "/api/session/ses_parent/form" => """{"data":[]}""",
                 "/api/session/ses_live" => """{"data":{"id":"ses_live","title":"Research","parentID":"ses_parent","location":{"directory":"/repo"},"outcome":"idle"}}""",
+                "/api/session/ses_live/message" => """{"data":[{"id":"msg","type":"assistant","content":[{"type":"text","text":"child transcript"}]}]}""",
+                "/api/session/ses_live/permission" or "/api/session/ses_live/form" => """{"data":[]}""",
                 _ => throw new InvalidOperationException($"Unexpected request URI: {uri}")
             };
             if (uri.AbsolutePath == "/api/session/ses_live" && failure == "network")

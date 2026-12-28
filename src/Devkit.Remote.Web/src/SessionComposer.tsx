@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
@@ -6,6 +6,7 @@ import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionE
 type Props = {
   session: SessionEntry;
   latestUsage?: TokenUsage;
+  subagentsControl?: ReactNode;
 };
 
 function modelKey(model: Pick<ModelOption, 'id' | 'providerId'> | { id: string; providerId: string } | null | undefined) {
@@ -18,7 +19,7 @@ function formatTokens(value: number) {
   return Math.round(value).toLocaleString();
 }
 
-export function SessionComposer({ session, latestUsage }: Props) {
+export function SessionComposer({ session, latestUsage, subagentsControl }: Props) {
   const [text, setText] = useState('');
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
@@ -28,6 +29,8 @@ export function SessionComposer({ session, latestUsage }: Props) {
   const [modelOverride, setModelOverride] = useState('');
   const [agentOverride, setAgentOverride] = useState('');
   const [variantOverride, setVariantOverride] = useState<string | null>(null);
+  const usageDialog = useRef<HTMLDialogElement>(null);
+  const usageTitle = useId();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,8 +148,14 @@ export function SessionComposer({ session, latestUsage }: Props) {
   const running = String(session.status).toLowerCase() === 'running';
   return <div className="composer-wrap">
     <form className="composer" onSubmit={sendPrompt}>
-      <label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label>
-      <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+      <div className="composer-input">
+        <label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label>
+        <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        <div className="composer-send-controls">
+          {running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}
+          <button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
+        </div>
+      </div>
       <div className="composer-toolbar">
         <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={Boolean(pending) || !options?.models?.length}>
           {!selectedModelKey && <option value="">{modelPlaceholder}</option>}
@@ -163,33 +172,37 @@ export function SessionComposer({ session, latestUsage }: Props) {
           {variants.map(value => <option value={value} key={value}>{value}</option>)}
         </select></label>}
         <span className="composer-settings-hint">{pending === 'settings' ? 'Updating session…' : optionsError ? 'Settings unavailable' : ''}</span>
+        <div className="composer-tools">
+          {subagentsControl}
+          <button type="button" className="composer-tool" aria-haspopup="dialog" aria-label="Usage details" onClick={() => usageDialog.current?.showModal()}>
+            Usage{usagePercent !== null && <span className="composer-tool-value">{usagePercent}%</span>}
+          </button>
+        </div>
       </div>
-      <details className="composer-usage">
-        <summary>
-          <strong>{usagePercent === null ? 'Context usage unavailable' : `Context ${usagePercent}%`}</strong>
-          <span>{context ? `${formatTokens(measured)} / ${formatTokens(contextLimit)} tokens` : contextLimit > 0 ? `${formatTokens(contextLimit)} token capacity` : 'Waiting for context data'}</span>
-          {latestUsage && <span className="usage-latest">Latest {formatTokens(latestUsage.input)} in · {formatTokens(latestUsage.output)} out</span>}
-          <span className="usage-expand">Usage details</span>
-          {usagePercent !== null && <i className="usage-meter"><b style={{ width: `${usagePercent}%` }} /></i>}
-        </summary>
-        <div className="usage-expanded">
+      {optionsError && <p className="composer-error" role="status">{optionsError}</p>}
+    </form>
+    <dialog className="usage-dialog" ref={usageDialog} aria-labelledby={usageTitle}>
+      <header className="usage-dialog-head">
+        <h3 id={usageTitle}>Usage details</h3>
+        <button type="button" aria-label="Close usage details" onClick={() => usageDialog.current?.close()}>×</button>
+      </header>
+      <div className="usage-details">
           <div className="usage-context">
             <span>Context window</span>
-            <strong>{usagePercent === null ? 'Usage unavailable' : `${usagePercent}% used`}</strong>
-            <small>{context ? `${formatTokens(measured)} / ${formatTokens(contextLimit)} tokens` : contextLimit > 0 ? `Capacity ${formatTokens(contextLimit)} tokens · usage unavailable` : 'Waiting for model context data'}</small>
+            <strong>{usagePercent === null ? 'Usage unavailable' : `${formatTokens(measured)} / ${formatTokens(contextLimit)} tokens`}</strong>
+            {usagePercent === null
+              ? contextLimit > 0 && <small>Capacity: {formatTokens(contextLimit)} tokens</small>
+              : <meter aria-label="Context window used" min={0} max={100} value={usagePercent}>{usagePercent}%</meter>}
           </div>
-          <div className="usage-details">
+          <div>
             <span>Latest reply</span>
             {latestUsage ? <>
               <strong>{formatTokens(latestUsage.input)} input · {formatTokens(latestUsage.output)} output{latestUsage.reasoning ? ` · ${formatTokens(latestUsage.reasoning)} reasoning` : ''}</strong>
               <small>Cache read {formatTokens(context?.cacheRead ?? latestUsage.cacheRead)} · write {formatTokens(context?.cacheWrite ?? latestUsage.cacheWrite)}</small>
             </> : <small>Token details appear after an assistant reply.</small>}
           </div>
-        </div>
-      </details>
-      {optionsError && <p className="composer-error" role="status">{optionsError}</p>}
-      <div className="composer-actions"><span>Enter to send <kbd>shift ↵</kbd> for a new line</span><div>{running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}<button className="send-button" type="submit" disabled={!text.trim() || Boolean(pending)}>{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button></div></div>
-    </form>
+      </div>
+    </dialog>
     {error && <p className="action-error composer-error" role="alert">{error}</p>}
   </div>;
 }

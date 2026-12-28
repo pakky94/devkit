@@ -5,6 +5,8 @@ namespace Devkit.Remote;
 
 public static class SessionActionEndpoints
 {
+    private const string OlderMessagesEndpoint = "SessionOlderMessages";
+
     public static void MapSessionActionEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/remote/v1/sessions")
@@ -12,7 +14,8 @@ public static class SessionActionEndpoints
             {
                 if (!BrowserOrigin.IsSameOriginMutation(context.HttpContext.Request))
                     return (object)Results.StatusCode(StatusCodes.Status403Forbidden);
-                if (context.HttpContext.Request.RouteValues.TryGetValue("sessionId", out var value) && value is string sessionId)
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName != OlderMessagesEndpoint &&
+                    context.HttpContext.Request.RouteValues.TryGetValue("sessionId", out var value) && value is string sessionId)
                 {
                     try
                     {
@@ -150,7 +153,7 @@ public static class SessionActionEndpoints
             {
                 return Results.Problem("OpenCode did not respond before older messages timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
             }
-        });
+        }).WithName(OlderMessagesEndpoint);
     }
 
     private static async Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token)
