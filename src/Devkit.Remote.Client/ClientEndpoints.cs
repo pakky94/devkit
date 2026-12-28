@@ -67,7 +67,7 @@ public static class ClientEndpoints
     internal static bool Allowed(string path, string method)
     {
         var read = method == HttpMethods.Get;
-        if (path is "sessions" or "registered-projects" or "projects/root" or "projects" or "worktrees")
+        if (path is "sessions" or "registered-projects" or "projects/root" or "projects" or "worktrees" or "workspace-diff")
             return read;
         if (path == "workspace-sessions") return method is "GET" or "POST";
         if (path == "workspace-layout") return method is "GET" or "PUT";

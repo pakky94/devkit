@@ -1,5 +1,6 @@
 import React, { lazy, useEffect } from 'react';
 import { Icon } from './components/Icon';
+import { api } from './api';
 import { AgentWindow } from './SessionConversation';
 import { ResumeSessionDialog } from './ResumeSessionDialog';
 import type { ConnectionState, SessionEntry, WorkspaceLayout } from './types';
@@ -31,6 +32,7 @@ type Props = {
 };
 
 export function WorkspaceWindows({ connection, sessions, workspacePath, layout, layoutError, setLayout, selectedSessionId, onOpenSession, terminalCwd, onClearTerminal, onCreateSession }: Props) {
+  const [reviewing, setReviewing] = React.useState(false);
   const [resumePaneId, setResumePaneId] = React.useState<string | null>(null);
   const [draggingWindowId, setDraggingWindowId] = React.useState<string | null>(null);
   const [dropTargetWindowId, setDropTargetWindowId] = React.useState<string | null>(null);
@@ -94,6 +96,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     </div>;
   }
   if (!layout) return <div className="workspace-loading"><span className="loading-spinner" />{layoutError || 'Restoring workspace…'}</div>;
+  if (reviewing) return <WorkspaceDiff workspacePath={workspacePath} onClose={() => setReviewing(false)} />;
 
   const windowById = new Map(layout.windows.map(window => [window.id, window] as const));
   const splitStyle = layout.splitDirection === 'horizontal'
@@ -160,6 +163,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               <Icon name="plus" /> {creating ? 'Creating…' : 'New session'}
             </button>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
+            {pane.id === layout.panes[0]?.id && <button className="outline-button" onClick={() => setReviewing(true)}>Review changes</button>}
             {pane.id === layout.panes[0]?.id && <div className="workspace-layout-actions">
               {layout.panes.length < 2
                 ? <><button className="outline-button" onClick={() => split('horizontal')}>Split right</button><button className="outline-button" onClick={() => split('vertical')}>Split down</button></>
@@ -186,6 +190,56 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
       onResume={resumeSession}
       onClose={() => setResumePaneId(null)}
     />}
+  </section>;
+}
+
+type ChangedFile = { path: string; staged: boolean; unstaged: boolean; untracked: boolean };
+export function WorkspaceDiff({ workspacePath, onClose }: { workspacePath: string; onClose: () => void }) {
+  const [files, setFiles] = React.useState<ChangedFile[]>([]);
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const [diff, setDiff] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+  const requestId = React.useRef(0);
+  async function load(file?: string) {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError('');
+    try {
+      const url = new URL(`${api}/workspace-diff`, location.href);
+      url.searchParams.set('workspacePath', workspacePath);
+      if (file) url.searchParams.set('file', file);
+      const response = await fetch(url);
+      const body = await response.json();
+      if (id !== requestId.current) return;
+      if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not load workspace changes.');
+      if (file) setDiff(body.diff ?? '');
+      else {
+        setFiles(body.files ?? []);
+        if (body.files?.length) {
+          setSelected(body.files[0].path);
+          await load(body.files[0].path);
+        } else { setSelected(null); setDiff('No changed files.'); }
+      }
+    } catch (reason) {
+      if (id === requestId.current)
+        setError(reason instanceof Error ? reason.message : 'Could not load workspace changes.');
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }
+  React.useEffect(() => { void load(); }, [workspacePath]);
+  return <section className="workspace-diff" aria-label="Review workspace changes">
+    <header className="workspace-diff-header"><div><strong>Workspace changes</strong><small>{workspacePath}</small></div>
+      <button className="outline-button" onClick={() => void load()}>Refresh</button><button className="outline-button" onClick={onClose}>Back to workspace</button>
+    </header>
+    {error && <p className="action-error" role="alert">{error}</p>}
+    <div className="workspace-diff-body"><nav className="workspace-diff-files" aria-label="Changed files">
+      {files.map(file => <button key={file.path} className={selected === file.path ? 'selected' : ''} onClick={() => { setSelected(file.path); void load(file.path); }}>
+        <span>{file.path}</span><small>{[file.staged && 'Staged', file.unstaged && 'Unstaged', file.untracked && 'Untracked'].filter(Boolean).join(' · ')}</small>
+      </button>)}
+      {!files.length && !loading && <p>No changed files.</p>}
+    </nav><pre className="workspace-diff-text" aria-label="Unified diff">{loading ? 'Loading diff…' : diff}</pre></div>
   </section>;
 }
 

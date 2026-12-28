@@ -20,6 +20,7 @@ internal static class WorkspaceEndpoints
         api.MapDelete("/registered-projects", UnregisterProject);
         api.MapGet("/workspace-layout", GetLayoutAsync);
         api.MapPut("/workspace-layout", SaveLayoutAsync);
+        WorkspaceDiffEndpoints.Map(api);
     }
 
     private static async Task<IResult> CreateWorkspaceSessionAsync(
