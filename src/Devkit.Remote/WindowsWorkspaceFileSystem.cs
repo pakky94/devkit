@@ -15,6 +15,7 @@ internal static class WindowsWorkspaceFileSystem
     private const uint GenericWrite = 0x40000000;
     private const uint FileReadAttributes = 0x80;
     private const uint FileAddFile = 0x2;
+    private const uint FileDeleteChild = 0x40;
     private const uint FileDelete = 0x00010000;
     private const uint FileTraverse = 0x20;
     private const uint Synchronize = 0x00100000;
@@ -83,7 +84,7 @@ internal static class WindowsWorkspaceFileSystem
     internal static SafeFileHandle? OpenDirectoryAt(SafeFileHandle parent, string name, bool forWrite = false)
     {
         var handle = OpenRelative(parent, name, GenericRead | FileReadAttributes | FileTraverse |
-            (forWrite ? FileAddFile : 0) | Synchronize,
+            (forWrite ? FileAddFile | FileDeleteChild : 0) | Synchronize,
             FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert | FileOpenForBackupIntent,
             FileOpen, ObjDontReparse);
         if (handle is null) return null;
@@ -182,8 +183,10 @@ internal static class WindowsWorkspaceFileSystem
         using var temp = OpenRelative(parent, name,
             GenericRead | GenericWrite | FileReadAttributes | FileDelete | Synchronize,
             FileNonDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert | FileOpenForBackupIntent,
-            FileCreate, ObjDontReparse);
-        if (temp is null || !IsRegularFile(temp)) return false;
+            FileCreate, ObjDontReparse, out var openStatus);
+        if (temp is null)
+            throw new IOException($"Could not create the atomic replacement file (NTSTATUS 0x{openStatus:X8}).");
+        if (!IsRegularFile(temp)) return false;
         var renamed = false;
         try
         {
@@ -194,7 +197,8 @@ internal static class WindowsWorkspaceFileSystem
                 await stream.FlushAsync(token);
                 if (!FlushFileBuffers(temp)) return false;
             }
-            if (!RenameRelative(temp, parent, leaf, replace: true)) return false;
+            if (!RenameRelative(temp, parent, leaf, replace: true, out var renameStatus))
+                throw new IOException($"Could not atomically rename the replacement file (NTSTATUS 0x{renameStatus:X8}).");
             renamed = true;
             return true;
         }
@@ -210,7 +214,7 @@ internal static class WindowsWorkspaceFileSystem
         var anchorPath = Path.GetPathRoot(path);
         if (string.IsNullOrEmpty(anchorPath)) return null;
         var handle = CreateFileW(anchorPath, FileReadAttributes | GenericRead | FileTraverse |
-            (forWrite && path.Length == anchorPath.Length ? FileAddFile : 0) | Synchronize, ShareAll,
+            (forWrite && path.Length == anchorPath.Length ? FileAddFile | FileDeleteChild : 0) | Synchronize, ShareAll,
             IntPtr.Zero, OpenExisting, 0x02000000 | 0x00200000, IntPtr.Zero); // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
         if (handle.IsInvalid) { handle.Dispose(); return null; }
         if (GetAttributes(handle, out var attributes) &&
@@ -235,8 +239,13 @@ internal static class WindowsWorkspaceFileSystem
     }
 
     private static SafeFileHandle? OpenRelative(SafeFileHandle parent, string name, uint access,
-        uint options, uint disposition, uint objectAttributes)
+        uint options, uint disposition, uint objectAttributes) =>
+        OpenRelative(parent, name, access, options, disposition, objectAttributes, out _);
+
+    private static SafeFileHandle? OpenRelative(SafeFileHandle parent, string name, uint access,
+        uint options, uint disposition, uint objectAttributes, out int status)
     {
+        status = 0;
         if (!ValidName(name)) return null;
         var nameBytes = Encoding.Unicode.GetBytes(name);
         var unicodeName = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
@@ -257,7 +266,7 @@ internal static class WindowsWorkspaceFileSystem
                 ObjectName = unicodeName,
                 Attributes = ObjCaseInsensitive | objectAttributes
             };
-            var status = NtCreateFile(out var result, access, ref attributes, out _,
+            status = NtCreateFile(out var result, access, ref attributes, out _,
                 IntPtr.Zero, 0, ShareAll, disposition, options, IntPtr.Zero, 0);
             return status < 0 ? null : new SafeFileHandle(result, ownsHandle: true);
         }
@@ -284,8 +293,10 @@ internal static class WindowsWorkspaceFileSystem
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
-    private static bool RenameRelative(SafeFileHandle source, SafeFileHandle parent, string leaf, bool replace)
+    private static bool RenameRelative(
+        SafeFileHandle source, SafeFileHandle parent, string leaf, bool replace, out int status)
     {
+        status = 0;
         if (!ValidName(leaf)) return false;
         var name = Encoding.Unicode.GetBytes(leaf);
         var nameOffset = IntPtr.Size == 8 ? 20 : 12;
@@ -299,8 +310,9 @@ internal static class WindowsWorkspaceFileSystem
             Marshal.WriteIntPtr(buffer, rootOffset, parent.DangerousGetHandle());
             Marshal.WriteInt32(buffer, lengthOffset, name.Length);
             Marshal.Copy(name, 0, IntPtr.Add(buffer, nameOffset), name.Length);
-            return NtSetInformationFile(source, out _, buffer, checked((uint)(nameOffset + name.Length)),
-                FileRenameInformation) >= 0;
+            status = NtSetInformationFile(source, out _, buffer, checked((uint)(nameOffset + name.Length)),
+                FileRenameInformation);
+            return status >= 0;
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

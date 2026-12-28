@@ -53,7 +53,7 @@ public sealed class WorkspaceDiffEndpointTests
         finally
         {
             await app.StopAsync(token);
-            Directory.Delete(root, recursive: true);
+            DeleteTestDirectory(root);
             if (File.Exists(catalogPath)) File.Delete(catalogPath);
         }
     }
@@ -85,7 +85,7 @@ public sealed class WorkspaceDiffEndpointTests
         finally
         {
             await app.StopAsync(token);
-            Directory.Delete(root, recursive: true);
+            DeleteTestDirectory(root);
         }
     }
 
@@ -155,6 +155,14 @@ public sealed class WorkspaceDiffEndpointTests
         var path = Path.Combine(Path.GetTempPath(), $"devkit-diff-api-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
+    }
+
+    private static void DeleteTestDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows() && Directory.Exists(path))
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
+        Directory.Delete(path, recursive: true);
     }
 
     private static string GetCatalogPath(string path) =>

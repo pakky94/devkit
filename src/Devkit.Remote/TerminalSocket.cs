@@ -144,7 +144,19 @@ internal static class TerminalSocket
                         await SendAsync(socket, new { type = "error", message = "Terminal capacity is full; close an existing shell and retry." }, lifetime.Token);
                         return;
                     }
-                    shell = await Shell.CreateAsync(cwd, OnShellExited, lifetime.Token);
+                    try
+                    {
+                        shell = await Shell.CreateAsync(cwd, OnShellExited, lifetime.Token);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        await SendAsync(socket, new
+                        {
+                            type = "error",
+                            message = $"Could not start the configured shell: {error.Message}"
+                        }, lifetime.Token);
+                        return;
+                    }
                     if (!Shells.TryAdd(shell.Id, shell))
                     {
                         shell.Dispose();

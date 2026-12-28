@@ -1,7 +1,6 @@
 name: Remote platform validation
 
 on:
-  push:
   pull_request:
 
 jobs:

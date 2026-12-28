@@ -12,7 +12,9 @@ internal static class CodeModeMcp
 {
     internal const int DefaultTimeoutSeconds = 300;
     internal const int MaximumTimeoutSeconds = 3600;
-    private const int MaximumStatements = 50_000_000;
+    // Keep an independent statement ceiling, but leave enough headroom for the
+    // wall-clock timeout to be the limiting guard for deliberately busy scripts.
+    private const int MaximumStatements = 200_000_000;
     private const int MaximumRecursionDepth = 100;
     private const long MaximumMemoryBytes = 64 * 1024 * 1024;
     private const int MaximumCodeCharacters = 1_000_000;

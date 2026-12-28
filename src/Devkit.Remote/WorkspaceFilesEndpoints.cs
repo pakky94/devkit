@@ -85,7 +85,8 @@ internal static class WorkspaceFilesEndpoints
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Results.Problem("Could not read this file.", statusCode: 422); }
     }
 
-    private static async Task<IResult> WriteAsync(WriteRequest request, WorkspaceCatalog catalog, CancellationToken token)
+    private static async Task<IResult> WriteAsync(
+        WriteRequest request, WorkspaceCatalog catalog, ILoggerFactory loggerFactory, CancellationToken token)
     {
         var (root, error) = await WorkspaceDiffEndpoints.ResolveWorkspacePathAsync(request.WorkspacePath, catalog, token);
         if (error is not null) return error;
@@ -94,7 +95,8 @@ internal static class WorkspaceFilesEndpoints
         var resolved = Resolve(root!, request.File);
         if (resolved.Error is not null) return resolved.Error;
         if (!IsSupportedPlatform()) return UnsupportedPlatform();
-        if (OperatingSystem.IsWindows()) return await WriteWindowsAsync(root!, request, token);
+        if (OperatingSystem.IsWindows())
+            return await WriteWindowsAsync(root!, request, loggerFactory.CreateLogger("Devkit.Remote.WorkspaceFiles"), token);
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return UnsupportedPlatform();
         try
         {
@@ -128,7 +130,8 @@ internal static class WorkspaceFilesEndpoints
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Results.Problem("Could not save this file.", statusCode: 422); }
     }
 
-    private static async Task<IResult> WriteWindowsAsync(string root, WriteRequest request, CancellationToken token)
+    private static async Task<IResult> WriteWindowsAsync(
+        string root, WriteRequest request, ILogger logger, CancellationToken token)
     {
         try
         {
@@ -157,6 +160,7 @@ internal static class WorkspaceFilesEndpoints
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            logger.LogError(ex, "Secure Windows workspace file save failed for {File}", request.File);
             return Results.Problem("Could not save this file.", statusCode: 422);
         }
     }

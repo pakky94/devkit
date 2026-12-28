@@ -23,10 +23,15 @@ public sealed class RemoteTerminalSocketTests
         const string expected = "window-value-雪-🧪-fin";
         var commandProcessor = Environment.GetEnvironmentVariable("COMSPEC") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+        var environment = Environment.GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>()
+            .Where(item => item.Key is string && item.Value is string)
+            .ToDictionary(item => (string)item.Key, item => (string)item.Value!, StringComparer.OrdinalIgnoreCase);
+        environment[variable] = expected;
         using var backend = new WindowsConPtyBackend(
             commandProcessor,
             Environment.CurrentDirectory,
-            new Dictionary<string, string> { [variable] = expected });
+            environment);
 
         await backend.Writer.WriteAsync(Encoding.UTF8.GetBytes($"echo %{variable}%\r"));
         var output = new byte[4096];
@@ -173,8 +178,11 @@ public sealed class RemoteTerminalSocketTests
             frame.TryGetProperty("type", out var type) && type.GetString() == "attached", timeout.Token);
         Assert.Equal("attached", attached.GetProperty("type").GetString());
 
+        var homeCommand = OperatingSystem.IsWindows()
+            ? "echo devkit-home-check=%USERPROFILE%\r"
+            : "printf 'devkit-home-check=%s\\n' \"$HOME\"\r";
         await socket.SendAsync(
-            Encoding.UTF8.GetBytes("""{"type":"input","data":"printf 'devkit-home-check=%s\\n' \"$HOME\"\r"}"""),
+            JsonSerializer.SerializeToUtf8Bytes(new { type = "input", data = homeCommand }),
             WebSocketMessageType.Text,
             true,
             timeout.Token);
@@ -188,8 +196,11 @@ public sealed class RemoteTerminalSocketTests
             homeOutput.GetProperty("data").GetString(),
             StringComparison.Ordinal);
 
+        var markerCommand = OperatingSystem.IsWindows()
+            ? "echo devkit-terminal-input-ok\r"
+            : "printf 'devkit-terminal-input-ok\\n'\r";
         await socket.SendAsync(
-            Encoding.UTF8.GetBytes("""{"type":"input","data":"printf 'devkit-terminal-input-ok\\n'\r"}"""),
+            JsonSerializer.SerializeToUtf8Bytes(new { type = "input", data = markerCommand }),
             WebSocketMessageType.Text,
             true,
             timeout.Token);

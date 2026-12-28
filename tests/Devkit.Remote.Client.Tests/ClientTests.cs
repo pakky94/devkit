@@ -26,6 +26,28 @@ public sealed class ClientTests
     }
 
     [Fact]
+    public void Host_handler_explicitly_selects_the_stored_client_certificate_and_keeps_pin_validation()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=devkit-handler-test", key, HashAlgorithmName.SHA256);
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        var fingerprint = Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData()));
+
+        using var handler = RemoteClient.CreateHandler(certificate, fingerprint);
+
+        Assert.Same(certificate, handler.SslOptions.ClientCertificates![0]);
+        Assert.Same(certificate,
+            handler.SslOptions.LocalCertificateSelectionCallback!(
+                null!, "host.test", handler.SslOptions.ClientCertificates!,
+                certificate, []));
+        Assert.True(handler.SslOptions.RemoteCertificateValidationCallback!(
+            null!, certificate, null, System.Net.Security.SslPolicyErrors.None));
+        Assert.False(handler.SslOptions.RemoteCertificateValidationCallback!(
+            null!, null, null, System.Net.Security.SslPolicyErrors.None));
+    }
+
+    [Fact]
     public void Client_vault_persists_and_removes_private_key_in_current_user_store()
     {
         var hostId = Guid.NewGuid().ToString("N");

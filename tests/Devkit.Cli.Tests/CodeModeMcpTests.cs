@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 
 namespace Devkit.Cli.Tests;
 
@@ -93,11 +94,13 @@ public sealed class CodeModeMcpTests
         Assert.True(servers.TryGetProperty("codemode", out _));
 
         var roots = Path.Combine(workspace.Root, ".devkit", "officeimo", "roots");
-        Assert.Equal(workspace.Root, (await File.ReadAllTextAsync(roots, TestContext.Current.CancellationToken)).Trim());
+        Assert.Equal(CanonicalPath(workspace.Root),
+            (await File.ReadAllTextAsync(roots, TestContext.Current.CancellationToken)).Trim());
         File.Delete(roots);
         var restore = await workspace.Run(workspace.Root, "restore");
         restore.AssertExitCode(0);
-        Assert.Equal(workspace.Root, (await File.ReadAllTextAsync(roots, TestContext.Current.CancellationToken)).Trim());
+        Assert.Equal(CanonicalPath(workspace.Root),
+            (await File.ReadAllTextAsync(roots, TestContext.Current.CancellationToken)).Trim());
     }
 
     [Fact]
@@ -175,7 +178,9 @@ public sealed class CodeModeMcpTests
             using var timeoutResult = await CallAsync(7, "tools/call", new
             {
                 name = "execute",
-                arguments = new { code = "while (true) {}", timeoutSeconds = 1 }
+                // Leave headroom for the MCP request/response transport itself. A one-second
+                // tool deadline can race the client's request deadline and cancel the RPC.
+                arguments = new { code = "while (true) {}", timeoutSeconds = 3 }
             });
             var timeoutText = timeoutResult.RootElement.GetProperty("result").GetProperty("content")[0]
                 .GetProperty("text").GetString();
@@ -216,4 +221,19 @@ public sealed class CodeModeMcpTests
             await process.StandardInput.FlushAsync(timeout.Token);
         }
     }
+
+    private static string CanonicalPath(string path)
+    {
+        if (!OperatingSystem.IsMacOS()) return Path.GetFullPath(path);
+        var resolved = realpath(path, IntPtr.Zero);
+        if (resolved == IntPtr.Zero) return Path.GetFullPath(path);
+        try { return Marshal.PtrToStringUTF8(resolved)!; }
+        finally { free(resolved); }
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath(string path, IntPtr resolvedPath);
+
+    [DllImport("libc")]
+    private static extern void free(IntPtr pointer);
 }
