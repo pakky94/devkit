@@ -139,6 +139,8 @@ export interface SessionSnapshot {
   sessions: SessionEntry[];
   selected: SessionDetails | null;
   selectionUnavailable: boolean;
+  children?: SessionEntry[];
+  childrenUnavailable?: boolean;
 }
 
 export interface ConnectionState {

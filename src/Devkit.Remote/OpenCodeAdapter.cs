@@ -20,15 +20,17 @@ internal sealed class OpenCodeAdapter(HttpClient http)
 
     internal async Task<SessionSnapshot> ReadAsync(string? selectedId, CancellationToken cancellationToken)
     {
-        var recentTask = ReadDataAsync<NativeSession[]>("/api/session?limit=30&order=desc&archived=false", cancellationToken);
+        var recentTask = ReadDataAsync<NativeSession[]>("/api/session?limit=30&order=desc&archived=false&parentID=null", cancellationToken);
         var activeTask = ReadDataAsync<Dictionary<string, JsonElement>>("/api/session/active", cancellationToken);
         var selectedTask = selectedId is null ? Task.FromResult<NativeDetails?>(null) : ReadSelectedAsync(selectedId, cancellationToken);
         await Task.WhenAll(recentTask, activeTask, selectedTask);
         var active = await activeTask;
-        var recent = (await recentTask).Select(session => MapSession(session, active)).ToArray();
+        var recent = (await recentTask).Where(session => IsValidSession(session) && session!.ParentId is null)
+            .Select(session => MapSession(session!, active)).ToArray();
         var selected = await selectedTask;
         return new SessionSnapshot(recent, selected is null ? null : new SessionDetails(
-            MapSession(selected.Session, active), selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null);
+            MapSession(selected.Session, active), selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null,
+            selected?.Children ?? [], selected?.ChildrenUnavailable ?? false);
     }
 
     private async Task<NativeDetails?> ReadSelectedAsync(string id, CancellationToken cancellationToken)
@@ -37,10 +39,21 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         try
         {
             var session = await ReadDataAsync<NativeSession>(path, cancellationToken);
+            if (!IsValidSession(session))
+                throw new JsonException("OpenCode returned an invalid session.");
+            if (session.ParentId is not null)
+                return null;
             var messages = ReadMessagePageAsync(path, null, cancellationToken);
             var permissions = ReadDataAsync<NativePermission[]>(path + "/permission", cancellationToken);
             var forms = ReadDataAsync<NativeForm[]>(path + "/form", cancellationToken);
             await Task.WhenAll(messages, permissions, forms);
+            SessionEntry[] children = [];
+            var childrenUnavailable = false;
+            try { children = await ReadChildSessionsAsync(id, cancellationToken); }
+            catch (Exception error) when (error is HttpRequestException or JsonException or NotSupportedException)
+            { childrenUnavailable = true; }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            { childrenUnavailable = true; }
             var requests = (await permissions)
                 .Select(permission => new InputRequest(permission.Id, "permission", permission.Message ?? permission.Action, permission.Resources))
                 .Concat((await forms).Select(MapForm))
@@ -50,7 +63,9 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 session,
                 (page.Data ?? []).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(),
                 requests,
-                page.Cursor?.Next);
+                page.Cursor?.Next,
+                children,
+                childrenUnavailable);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -79,17 +94,39 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         string directory, string? search, string? cursor, CancellationToken cancellationToken)
     {
         var query = cursor is null
-            ? $"?limit={MessagePageSize}&order=desc&archived=false&directory={Uri.EscapeDataString(directory)}" +
+            ? $"?limit={MessagePageSize}&order=desc&archived=false&parentID=null&directory={Uri.EscapeDataString(directory)}" +
               (string.IsNullOrWhiteSpace(search) ? "" : $"&search={Uri.EscapeDataString(search)}")
-            : $"?limit={MessagePageSize}&cursor={Uri.EscapeDataString(cursor)}";
+            : $"?limit={MessagePageSize}&cursor={Uri.EscapeDataString(cursor)}&parentID=null";
         using var response = await http.GetAsync("/api/session" + query, cancellationToken);
         response.EnsureSuccessStatusCode();
         var page = await response.Content.ReadFromJsonAsync<NativeSessionListResponse>(cancellationToken)
             ?? throw new JsonException("OpenCode did not return workspace sessions.");
         var active = await ReadDataAsync<Dictionary<string, JsonElement>>("/api/session/active", cancellationToken);
         return new WorkspaceSessionPage(
-            (page.Data ?? []).Select(session => MapSession(session, active)).ToArray(),
+            (page.Data ?? []).Where(session => IsValidSession(session) && session!.ParentId is null)
+                .Select(session => MapSession(session!, active)).ToArray(),
             page.Cursor?.Next);
+    }
+
+    internal async Task<SessionEntry[]> ReadChildSessionsAsync(string parentId, CancellationToken cancellationToken)
+    {
+        var page = await ReadDataAsync<NativeSession[]>($"/api/session?limit=100&order=desc&archived=false&parentID={Uri.EscapeDataString(parentId)}", cancellationToken);
+        if (page.Any(session => !IsValidSession(session)))
+            throw new JsonException("OpenCode returned an invalid child session.");
+        var active = await ReadDataAsync<Dictionary<string, JsonElement>>("/api/session/active", cancellationToken);
+        return page.Where(session => session!.ParentId == parentId).Select(session => MapSession(session!, active)).ToArray();
+    }
+
+    internal async Task<bool> IsChildSessionAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var session = await ReadDataAsync<NativeSession>("/api/session/" + Uri.EscapeDataString(sessionId), cancellationToken);
+            if (!IsValidSession(session))
+                throw new JsonException("OpenCode returned an invalid session.");
+            return session.ParentId is not null;
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { return false; }
     }
 
     internal async Task<SessionEntry> CreateWorkspaceSessionAsync(string directory, CancellationToken cancellationToken)
@@ -191,6 +228,10 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             session.Model is null ? null : new ModelSelection(session.Model.Id, session.Model.ProviderId, session.Model.Variant),
             session.Agent);
 
+    private static bool IsValidSession(NativeSession? session) =>
+        session is { } && !string.IsNullOrWhiteSpace(session.Id) &&
+        session.Location is { } location && !string.IsNullOrWhiteSpace(location.Directory);
+
     private static ChatMessage? MapMessage(NativeMessage message) => message.Type switch
     {
         "user" when message.Text is not null => new(message.Id, "user", message.Text),
@@ -267,7 +308,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeMessageCursor(string? Previous, string? Next);
     private sealed record NativeSessionCursor(string? Previous, string? Next);
     private sealed record NativeLocation(string Directory);
-    private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome, NativeModelRef? Model, string? Agent);
+    private sealed record NativeSession(string Id, string? Title, NativeLocation Location, string? Outcome, NativeModelRef? Model, string? Agent, string? ParentId);
     private sealed record NativeMessage(string Id, string Type, string? Text, NativePart[]? Content, string? Summary, NativeTokenUsage? Tokens);
     private sealed record NativeTokenUsage(long Input, long Output, long Reasoning, NativeCacheTokens Cache);
     private sealed record NativeCacheTokens(long Read, long Write);
@@ -287,7 +328,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);
     private sealed record NativeFormField(string Key, string Type, string? Title, string? Description, bool? Required, bool? Custom, NativeFormOption[]? Options, bool? Hidden, JsonElement? When);
     private sealed record NativeFormOption(string Value, string Label, string? Description);
-    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
+    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor, SessionEntry[] Children, bool ChildrenUnavailable);
 }
 
 internal sealed record SessionEntry(
@@ -311,4 +352,4 @@ internal sealed record QuestionOption(string Value, string Label, string? Descri
 internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
 internal sealed record SessionMessagePage(ChatMessage[] Messages, string? OlderCursor);
 internal sealed record WorkspaceSessionPage(SessionEntry[] Sessions, string? NextCursor);
-internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable);
+internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable, SessionEntry[] Children, bool ChildrenUnavailable);

@@ -8,10 +8,38 @@ public static class SessionActionEndpoints
     public static void MapSessionActionEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/remote/v1/sessions")
-            .AddEndpointFilter(async (context, next) =>
+            .AddEndpointFilter(async (EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
             {
                 if (!BrowserOrigin.IsSameOriginMutation(context.HttpContext.Request))
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                    return (object)Results.StatusCode(StatusCodes.Status403Forbidden);
+                if (context.HttpContext.Request.RouteValues.TryGetValue("sessionId", out var value) && value is string sessionId)
+                {
+                    try
+                    {
+                        if (await context.HttpContext.RequestServices.GetRequiredService<OpenCodeAdapter>()
+                                .IsChildSessionAsync(sessionId, context.HttpContext.RequestAborted))
+                            return Results.NotFound(new { error = "Session not found." });
+                    }
+                    catch (HttpRequestException error)
+                    {
+                        var status = error.StatusCode is null or HttpStatusCode.ServiceUnavailable
+                            ? StatusCodes.Status503ServiceUnavailable
+                            : StatusCodes.Status502BadGateway;
+                        return Results.Problem("Could not verify the OpenCode session.", statusCode: status);
+                    }
+                    catch (JsonException)
+                    {
+                        return Results.Problem("OpenCode returned invalid session data.", statusCode: StatusCodes.Status502BadGateway);
+                    }
+                    catch (NotSupportedException)
+                    {
+                        return Results.Problem("OpenCode returned unsupported session data.", statusCode: StatusCodes.Status502BadGateway);
+                    }
+                    catch (OperationCanceledException) when (!context.HttpContext.RequestAborted.IsCancellationRequested)
+                    {
+                        return Results.Problem("OpenCode did not respond before session verification timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+                    }
+                }
                 return await next(context);
             });
 

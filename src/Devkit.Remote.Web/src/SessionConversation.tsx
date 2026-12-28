@@ -8,9 +8,11 @@ import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages
 
 const LATEST_MESSAGE_SCROLL_TOLERANCE = 8;
 
-type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string };
-export function AgentWindow({ session, sessionId, error }: AgentProps) {
+type AgentProps = { session?: SessionEntry; sessionId?: string; error?: string; children?: SessionEntry[]; childrenUnavailable?: boolean };
+export function AgentWindow({ session, sessionId, error, children = [], childrenUnavailable = false }: AgentProps) {
   const [detail, setDetail] = useState<SessionDetails | null>(null);
+  const [subagents, setSubagents] = useState<SessionEntry[]>(children);
+  const [subagentsUnavailable, setSubagentsUnavailable] = useState(childrenUnavailable);
   const [detailError, setDetailError] = useState('');
   const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
@@ -52,9 +54,11 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
       socket.onmessage = ({ data }) => {
         if (!active) return;
         try {
-          const frame = JSON.parse(data) as { type: string; snapshot?: { selected?: SessionDetails | null; selectionUnavailable?: boolean }; message?: string };
+          const frame = JSON.parse(data) as { type: string; snapshot?: { selected?: SessionDetails | null; selectionUnavailable?: boolean; children?: SessionEntry[]; childrenUnavailable?: boolean }; message?: string };
           if (frame.type === 'snapshot') {
             const selected = frame.snapshot?.selected ?? null;
+            setSubagents(frame.snapshot?.children ?? []);
+            setSubagentsUnavailable(frame.snapshot?.childrenUnavailable ?? false);
             setDetail(selected);
             if (!historyInitialized.current) {
               setHistoryCursor(selected?.olderCursor ?? null);
@@ -123,7 +127,7 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
   }, [detail, olderMessages, sessionId]);
 
   const activeSession = detail?.session ?? session;
-  if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p></div>;
+  if (!detail) return <div className="conversation-placeholder"><div className="conversation-symbol"><Icon name="terminal" /></div><h3>{detailError || error || 'Loading session…'}</h3><p>{activeSession?.title || 'Waiting for OpenCode session data.'}</p><section className="subagents-section" aria-label="Subagents"><h3>Subagents</h3><p role="status">Loading subagents…</p></section></div>;
   const blocks = buildTranscriptBlocks(mergeTranscriptMessages(olderMessages, detail.messages));
   return <div className="agent-window">
     <header className="conversation-head"><div className="conversation-title"><span className="terminal-badge"><Icon name="terminal" /></span><div><h3>{detail.session.title}</h3><p>{detail.session.directory}</p></div></div><span className={`run-pill ${detail.session.status === 'running' ? 'is-running' : ''}`}><i />{detail.session.status}</span></header>
@@ -154,6 +158,14 @@ export function AgentWindow({ session, sessionId, error }: AgentProps) {
           </div>
         </article>)}
     </div>
+    <section className="subagents-section" aria-label="Subagents">
+      <h3>Subagents</h3>
+      {subagentsUnavailable
+        ? <p role="status">Subagent status is unavailable.</p>
+        : subagents.length === 0
+          ? <p role="status">No subagents.</p>
+          : <ul>{subagents.map(child => <li key={child.id}><span>{child.title}</span><span className={`run-pill ${child.status === 'running' ? 'is-running' : ''}`}><i />{child.status}</span></li>)}</ul>}
+    </section>
     <SessionComposer session={detail.session} latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined} />
   </div>;
 }

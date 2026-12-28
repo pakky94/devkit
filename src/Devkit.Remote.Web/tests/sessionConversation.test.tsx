@@ -29,6 +29,27 @@ afterEach(() => {
 });
 
 describe('session transcript history', () => {
+  it('shows subagent identity and status without interaction controls', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, json: async () => ({ models: [], agents: [] }),
+    }) as Response));
+    const session: SessionEntry = { id: 'ses_parent', title: 'Parent', directory: '/repo', status: 'idle' };
+    const child: SessionEntry = { id: 'ses_child', title: 'Research task', directory: '/repo', status: 'running' };
+    const { container, getByText } = render(<AgentWindow session={session} sessionId={session.id} children={[child]} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      sessions: [session], selected: { session, messages: [], requests: [], olderCursor: null },
+      selectionUnavailable: false, children: [child], childrenUnavailable: false,
+    }));
+
+    expect(getByText('Subagents')).toBeTruthy();
+    expect(getByText('Research task')).toBeTruthy();
+    expect(getByText('running')).toBeTruthy();
+    const section = container.querySelector('.subagents-section');
+    expect(section?.querySelectorAll('button, a, input, textarea, select').length).toBe(0);
+    expect(section?.querySelector('[role="button"]')).toBeNull();
+  });
+
   it('does not request older pages until the transcript is scrolled back', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
       ok: true,

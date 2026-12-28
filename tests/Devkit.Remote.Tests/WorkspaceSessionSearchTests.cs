@@ -107,9 +107,11 @@ public sealed class WorkspaceSessionSearchTests
             var json = uri.AbsolutePath switch
             {
                 "/api/session" when uri.Query.Contains("directory=%2Frepo%20with%20spaces", StringComparison.OrdinalIgnoreCase) &&
-                    uri.Query.Contains("search=release%20notes", StringComparison.OrdinalIgnoreCase) =>
+                    uri.Query.Contains("search=release%20notes", StringComparison.OrdinalIgnoreCase) &&
+                    uri.Query.Contains("parentID=null", StringComparison.OrdinalIgnoreCase) =>
                     """{"data":[{"id":"ses_search","title":"Release notes","location":{"directory":"/repo with spaces"},"outcome":"idle"}],"cursor":{"previous":null,"next":"next-page"}}""",
-                "/api/session" when uri.Query.Contains("cursor=next-page", StringComparison.Ordinal) =>
+                "/api/session" when uri.Query.Contains("cursor=next-page", StringComparison.Ordinal) &&
+                    uri.Query.Contains("parentID=null", StringComparison.OrdinalIgnoreCase) =>
                     """{"data":[{"id":"ses_next","title":"Older result","location":{"directory":"/repo"},"outcome":"completed"}],"cursor":{"previous":"previous-page","next":null}}""",
                 "/api/session/active" => """{"data":{}}""",
                 _ => throw new InvalidOperationException($"Unexpected request URI: {uri}")

@@ -249,6 +249,8 @@ Validation checks local links from KB Markdown to files and directories in the c
 
 Devkit Remote is an opt-in browser workspace for an OpenCode service on the same host. The host binds to loopback by default; an optional mutual-TLS listener supports direct clients. A cross-platform local client agent manages multiple enrolled hosts and proxies sessions and terminals to the selected host. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup and security limits.
 
+OpenCode child/subagent sessions remain out of workspace tabs and root session search. Their title and status are visible read-only in the selected parent conversation; direct interaction is rejected.
+
 From the repository root, build the client and start the host:
 
 ```sh
