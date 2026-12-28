@@ -522,10 +522,10 @@ internal static partial class ProjectSetup
 
         var modes = new Dictionary<string, string>(manifest.McpModes, StringComparer.Ordinal);
         foreach (var name in names)
-            modes[name] = "none";
+            modes.Remove(name);
         if (ModesEqual(manifest.McpModes, modes))
             return;
-        var updated = manifest with { McpModes = modes };
+        var updated = manifest with { McpModes = modes.Count == 0 ? null : modes };
         var change = ManifestChange(manifestFile, updated, manifestText);
         if (stagedIndex < 0)
             plan.Add(change);

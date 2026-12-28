@@ -138,6 +138,9 @@ public sealed class ProjectManagementTests
         Assert.DoesNotContain("\"jira\"", File.ReadAllText(config));
         Assert.DoesNotContain("\"officeimo\"", File.ReadAllText(config));
         Assert.Empty(await ReadInstalledFeatures(workspace, workspace.Root));
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.Root, ".devkit", "project.json")));
+        Assert.True(!manifest.RootElement.TryGetProperty("mcpModes", out var modes) ||
+            modes.ValueKind == JsonValueKind.Null);
     }
 
     [Fact]
