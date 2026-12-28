@@ -21,6 +21,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Evaluate Jint for code-mode MCP](decisions/code-mode-mcp.md) | Why the first code-mode spike uses Jint and what must be evaluated before production use. |
 | [Require checkout approval for Jira connections](decisions/approve-jira-connections-per-checkout.md) | Why Jira connections are saved once but approved separately for each checkout. |
 | [Remote companion architecture](decisions/remote-companion-architecture.md) | Why the companion stays in Devkit and uses a separate host, browser client, and protocol. |
+| [Multi-host remote client](decisions/multi-host-remote-client.md) | Why a local client agent fronts the UI and routes host-scoped operations with relay-ready communication. |
 | [Test CLI behavior through commands](decisions/test-cli-through-commands.md) | How tests exercise Devkit and when to introduce injectable dependencies. |
 
 For commands and usage, see the [Devkit README](../README.md).

@@ -50,6 +50,18 @@ The operator can open the host user's configured interactive shell in the active
 
 The host binds to loopback and does not require browser sign-in. Its chat, project, worktree, and terminal APIs are available to local callers, so operators must not expose the service through a reverse proxy, tunnel, or network listener. Browser mutations and WebSocket connections require a same-origin request. The service remains opt-in and does not start as part of the normal Devkit installation. Any remote-access feature must first define an authentication and transport-security design.
 
+## Connect a local client to multiple remote hosts
+
+The next remote-client phase is for one user to control multiple hosts from one client. A client-side Devkit Remote agent fronts the browser UI and manages host connections; the browser does not connect directly to each host. Each remote host runs its own Devkit Remote instance. The local agent can keep multiple enrolled hosts connected concurrently and presents each host's connection state independently.
+
+Each host remains authoritative for its own projects, worktrees, sessions, and terminals. The client routes operations to an explicitly selected host; host-scoped resources are not merged into a client-owned catalog, and one host does not control another. The first remote-client milestone covers sessions and terminals. Remote project/worktree creation and proxying host-specific Devkit settings pages are later capabilities.
+
+The first connectivity target is a host explicitly enrolled with the client and reachable directly over the user's network or VPN. The communication protocol must be designed so a future configurable, self-hostable coordination/relay service can associate users, clients, and hosts and forward end-to-end encrypted traffic without being able to read it. Direct connections are implemented first; the relay and its account model are not part of this milestone.
+
+**Scenario:** Given a client agent with two enrolled hosts, when the user opens a session on one host, its session and terminal operations go only to that host; the other host remains independently available.
+
+The pairing flow and credential storage, local-agent packaging and browser boundary, cryptographic mechanisms and wire format, relay identity/account model, and settings-page proxy behavior remain to be decided.
+
 ## Follow-up scope
 
 After the core handoff and reconnect flow works, Jira setup is the first planned Devkit integration. It preserves the [Jira credential and checkout approval rules](jira-mcp.md).
