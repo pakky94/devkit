@@ -28,7 +28,9 @@ describe('workspace file browser', () => {
     });
     render(<WorkspaceFileBrowser workspacePath="/repo" />);
     fireEvent.click(await screen.findByText('notes'));
-    fireEvent.click(await screen.findByText('a.txt'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const fileButton = screen.getByText('a.txt');
+    fireEvent.click(fileButton);
     const editor = await screen.findByLabelText('File contents') as HTMLTextAreaElement;
     await waitFor(() => expect(editor.value).toBe('hello'));
     fireEvent.change(editor, { target: { value: 'edited' } });
@@ -40,6 +42,25 @@ describe('workspace file browser', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: 'Denied' }), { status: 403 }));
     fireEvent.click(screen.getByText('Root'));
     expect((await screen.findByRole('alert')).textContent).toContain('Denied');
+  });
+
+  it('opens a file directly from an expanded nested folder', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('workspace-files')) {
+        return Response.json({ entries: url.searchParams.get('directory') === 'src'
+          ? [{ name: 'nested.txt', isDirectory: false, readable: true }]
+          : [{ name: 'src', isDirectory: true, readable: false }] });
+      }
+      return Response.json({ content: 'nested file contents' });
+    });
+    render(<WorkspaceFileBrowser workspacePath="/repo" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand src' }));
+    fireEvent.click(await screen.findByText('nested.txt'));
+    expect(await screen.findByLabelText('File contents')).toHaveProperty('value', 'nested file contents');
+    const fileRequest = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost'))
+      .find(url => url.pathname.endsWith('workspace-file'));
+    expect(fileRequest?.searchParams.get('file')).toBe('src/nested.txt');
   });
 
   it('keeps dirty content across tab switches and guards closing the Files tab', async () => {

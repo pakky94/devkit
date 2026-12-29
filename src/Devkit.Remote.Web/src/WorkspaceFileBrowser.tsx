@@ -12,6 +12,8 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
 }) {
   const [directory, setDirectory] = React.useState('');
   const [entries, setEntries] = React.useState<Entry[]>([]);
+  const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
+  const [children, setChildren] = React.useState<Record<string, Entry[]>>({});
   const [selected, setSelected] = React.useState('');
   const [content, setContent] = React.useState('');
   const [savedContent, setSavedContent] = React.useState('');
@@ -29,12 +31,11 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
       url.searchParams.set('workspacePath', workspacePath); url.searchParams.set('directory', path);
       const response = await fetch(url); const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not list directory.');
-      setDirectory(path); setEntries(body.entries ?? []); setSelected(''); setContent(''); setSavedContent('');
+      setDirectory(path); setEntries(body.entries ?? []); setChildren({}); setExpanded(new Set()); setSelected(''); setContent(''); setSavedContent('');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not list directory.'); }
     finally { setLoading(false); }
   }
-  async function openFile(name: string) {
-    const file = directory ? `${directory}/${name}` : name;
+  async function openFile(file: string) {
     setError(''); setLoading(true);
     try {
       const url = new URL(`${api}/workspace-file`, location.href);
@@ -44,6 +45,24 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
       setSelected(file); setContent(body.content); setSavedContent(body.content);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open file.'); }
     finally { setLoading(false); }
+  }
+  async function toggleFolder(path: string) {
+    if (expanded.has(path)) {
+      setExpanded(current => { const next = new Set(current); next.delete(path); return next; });
+      return;
+    }
+    if (!children[path]) {
+      setLoading(true); setError('');
+      try {
+        const url = new URL(`${api}/workspace-files`, location.href);
+        url.searchParams.set('workspacePath', workspacePath); url.searchParams.set('directory', path);
+        const response = await fetch(url); const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? body.title ?? 'Could not list directory.');
+        setChildren(current => ({ ...current, [path]: body.entries ?? [] }));
+      } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not list directory.'); }
+      finally { setLoading(false); }
+    }
+    setExpanded(current => new Set(current).add(path));
   }
   async function save() {
     setSaving(true); setError('');
@@ -91,16 +110,25 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
           </nav>
         </header>
         <nav className="workspace-tool-list" aria-label="Workspace entries">
-          {entries.map(entry => {
-            const path = directory ? `${directory}/${entry.name}` : entry.name;
-            const unavailable = !entry.isDirectory && !entry.readable;
-            return <button type="button" key={entry.name} disabled={busy || unavailable} aria-current={path === selected ? 'true' : undefined}
-              onClick={() => { if (path !== selected) navigate(() => entry.isDirectory ? void browse(path) : void openFile(entry.name)); }}>
-              <Icon name={entry.isDirectory ? 'folder' : 'file'} />
-              <span>{entry.name}</span>
-              {unavailable && <small>Unavailable</small>}
-            </button>;
-          })}
+          {(() => {
+            const renderEntries = (items: Entry[], parent: string, depth = 0): React.ReactNode => items.map(entry => {
+              const path = parent ? `${parent}/${entry.name}` : entry.name;
+              const unavailable = !entry.isDirectory && !entry.readable;
+              const open = expanded.has(path);
+              return <div key={path}>
+                <div className="workspace-browser-row" style={{ paddingLeft: 8 + depth * 14 }}>
+                  {entry.isDirectory && <button type="button" className="workspace-tree-toggle" aria-label={`${open ? 'Collapse' : 'Expand'} ${entry.name}`} aria-expanded={open} disabled={busy}
+                    onClick={() => navigate(() => void toggleFolder(path))}>{open ? '⌄' : '›'}</button>}
+                  <button type="button" className="workspace-entry-button" disabled={busy || unavailable} aria-current={!entry.isDirectory && path === selected ? 'true' : undefined}
+                    onClick={() => entry.isDirectory ? navigate(() => void browse(path)) : navigate(() => void openFile(path))}>
+                    <Icon name={entry.isDirectory ? 'folder' : 'file'} /><span>{entry.name}</span>{unavailable && <small>Unavailable</small>}
+                  </button>
+                </div>
+                {entry.isDirectory && open && children[path] && renderEntries(children[path], path, depth + 1)}
+              </div>;
+            });
+            return renderEntries(entries, directory);
+          })()}
           {!entries.length && <p role="status">{loading ? 'Loading directory…' : !error && 'Empty directory.'}</p>}
         </nav>
       </aside>

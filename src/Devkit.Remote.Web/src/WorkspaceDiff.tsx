@@ -3,6 +3,24 @@ import { api } from './api';
 import { Icon } from './components/Icon';
 
 type ChangedFile = { path: string; staged: boolean; unstaged: boolean; untracked: boolean };
+type FileNode = { name: string; path: string; children: FileNode[]; file?: ChangedFile };
+
+function fileTree(files: ChangedFile[]): FileNode[] {
+  const roots: FileNode[] = [];
+  for (const file of files) {
+    const parts = file.path.split('/');
+    let nodes = roots;
+    let path = '';
+    parts.forEach((name, index) => {
+      path = path ? `${path}/${name}` : name;
+      let node = nodes.find(item => item.name === name);
+      if (!node) { node = { name, path, children: [] }; nodes.push(node); }
+      if (index === parts.length - 1) node.file = file;
+      nodes = node.children;
+    });
+  }
+  return roots;
+}
 
 function colorDiff(diff: string) {
   const lines = diff.split(/(?<=\n)/);
@@ -25,6 +43,8 @@ export function WorkspaceDiff({ workspacePath }: { workspacePath: string }) {
   const [diff, setDiff] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'tree'>('list');
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const request = useRef<AbortController | null>(null);
   const preview = useRef<HTMLPreElement>(null);
 
@@ -64,16 +84,44 @@ export function WorkspaceDiff({ workspacePath }: { workspacePath: string }) {
   }, [workspacePath]);
   useEffect(() => { preview.current?.scrollTo?.(0, 0); }, [selected]);
   const coloredDiff = useMemo(() => colorDiff(diff), [diff]);
+  const tree = useMemo(() => fileTree(files), [files]);
+  function renderTree(nodes: FileNode[], depth = 0): React.ReactNode {
+    return nodes.map(node => {
+      const isFile = !!node.file;
+      const open = expanded.has(node.path);
+      return <div key={node.path}>
+        <button type="button" className="workspace-tree-row" style={{ paddingLeft: 8 + depth * 14 }}
+          aria-expanded={isFile ? undefined : open} aria-current={isFile && node.path === selected ? 'true' : undefined}
+          onClick={() => isFile
+            ? (setSelected(node.path), void load(node.path))
+            : setExpanded(current => { const next = new Set(current); if (next.has(node.path)) next.delete(node.path); else next.add(node.path); return next; })}>
+          <Icon name={isFile ? 'file' : 'folder'} />
+          <span className="workspace-change-label">{node.name}
+            {node.file && <span className="workspace-change-badges">
+              {node.file.staged && <small className="change-staged">Staged</small>}
+              {node.file.unstaged && <small className="change-unstaged">Unstaged</small>}
+              {node.file.untracked && <small>Untracked</small>}
+            </span>}
+          </span>
+        </button>
+        {!isFile && open && renderTree(node.children, depth + 1)}
+      </div>;
+    });
+  }
 
   return <section className="workspace-tool" aria-label="Review workspace changes">
     <div className="workspace-tool-body">
       <aside className="workspace-tool-sidebar">
         <header className="workspace-tool-heading">
           <strong>Changed files <small className="workspace-tool-count">{files.length}</small></strong>
-          <button type="button" className="outline-button" disabled={loading} onClick={() => void load(undefined, selected)}>Refresh</button>
+          <div className="workspace-tool-actions">
+            <button type="button" className="text-button" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+            <button type="button" className="text-button" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>Tree</button>
+            <button type="button" className="outline-button" disabled={loading} onClick={() => void load(undefined, selected)}>Refresh</button>
+          </div>
         </header>
         <nav className="workspace-tool-list" aria-label="Changed files">
-          {files.map(file => <button key={file.path} type="button" aria-current={file.path === selected ? 'true' : undefined}
+          {view === 'list' && files.map(file => <button key={file.path} type="button" aria-current={file.path === selected ? 'true' : undefined}
             onClick={() => { setSelected(file.path); void load(file.path); }}>
             <Icon name="file" />
             <span className="workspace-change-label">{file.path}
@@ -84,6 +132,7 @@ export function WorkspaceDiff({ workspacePath }: { workspacePath: string }) {
               </span>
             </span>
           </button>)}
+          {view === 'tree' && renderTree(tree)}
           {!files.length && <p role="status">{loading ? 'Checking for changes…' : !error && 'No changed files.'}</p>}
         </nav>
       </aside>
