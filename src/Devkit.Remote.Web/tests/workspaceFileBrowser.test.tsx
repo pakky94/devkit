@@ -22,14 +22,24 @@ describe('workspace file browser', () => {
   it('browses, opens, edits, saves, and reports errors', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'notes', isDirectory: true, readable: false }, { name: 'a.txt', isDirectory: false, readable: true }] });
+      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [
+        { name: 'notes', isDirectory: true, readable: false },
+        { name: 'other', isDirectory: true, readable: false },
+        { name: 'a.txt', isDirectory: false, readable: true },
+      ] });
       if (url.pathname.endsWith('workspace-file') && url.searchParams.has('file')) return Response.json({ content: 'hello' });
       return new Response(null, { status: 204 });
     });
     render(<WorkspaceFileBrowser workspacePath="/repo" />);
     fireEvent.click(await screen.findByText('notes'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const fileButton = screen.getByText('a.txt');
+    expect(screen.getByRole('button', { name: 'Collapse notes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Root' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse notes' }));
+    expect(screen.getByRole('button', { name: 'Expand notes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand notes' }));
+    expect(screen.getByRole('button', { name: 'Collapse notes' })).toBeTruthy();
+    const fileButton = screen.getAllByText('a.txt')[0];
     fireEvent.click(fileButton);
     const editor = await screen.findByLabelText('File contents') as HTMLTextAreaElement;
     await waitFor(() => expect(editor.value).toBe('hello'));
@@ -40,7 +50,7 @@ describe('workspace file browser', () => {
 
     vi.restoreAllMocks();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: 'Denied' }), { status: 403 }));
-    fireEvent.click(screen.getByText('Root'));
+    fireEvent.click(screen.getAllByText('other').at(-1)!);
     expect((await screen.findByRole('alert')).textContent).toContain('Denied');
   });
 
@@ -66,8 +76,11 @@ describe('workspace file browser', () => {
   it('toggles line wrapping and Markdown preview without changing file contents', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'README.md', isDirectory: false, readable: true }] });
-      return Response.json({ content: '# Hello\n\nA **preview**.' });
+      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [
+        { name: 'README.md', isDirectory: false, readable: true },
+        { name: 'plain.txt', isDirectory: false, readable: true },
+      ] });
+      return Response.json({ content: url.searchParams.get('file') === 'README.md' ? '# Hello\n\nA **preview**.' : '# this is plain text' });
     });
     render(<WorkspaceFileBrowser workspacePath="/repo" />);
     fireEvent.click(await screen.findByText('README.md'));
@@ -77,6 +90,15 @@ describe('workspace file browser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview Markdown' }));
     expect(await screen.findByRole('heading', { name: 'Hello' })).toBeTruthy();
     expect(screen.getByText('preview').tagName).toBe('STRONG');
+    expect(screen.queryByRole('button', { name: 'Wrap lines' })).toBeNull();
+    expect(screen.getByLabelText('Markdown preview').classList.contains('wrap-lines')).toBe(true);
+    fireEvent.click(screen.getByText('plain.txt'));
+    expect((await screen.findByLabelText('File contents') as HTMLTextAreaElement).value).toBe('# this is plain text');
+    expect(screen.queryByLabelText('Markdown preview')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview Markdown' })).toBeNull();
+    fireEvent.click(screen.getByText('README.md'));
+    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wrap lines' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }));
     expect((await screen.findByLabelText('File contents') as HTMLTextAreaElement).value).toBe('# Hello\n\nA **preview**.');
   });
