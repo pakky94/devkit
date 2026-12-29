@@ -20,6 +20,11 @@ describe('workspace diff review', () => {
     expect(await screen.findByRole('button', { name: /a\.txt/ })).toBeTruthy();
     expect((await screen.findByText('+added')).classList.contains('diff-added')).toBe(true);
     expect(screen.getByText('-removed').classList.contains('diff-removed')).toBe(true);
+    const diffPreview = screen.getByLabelText('Unified diff');
+    expect(diffPreview.classList.contains('wrap-lines')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap lines' }));
+    expect(diffPreview.classList.contains('wrap-lines')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Wrap lines' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: /new\.txt/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText('Untracked')).toBeTruthy();

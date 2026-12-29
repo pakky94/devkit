@@ -45,6 +45,7 @@ export function WorkspaceDiff({ workspacePath }: { workspacePath: string }) {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'tree'>('list');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [wrapLines, setWrapLines] = useState(false);
   const request = useRef<AbortController | null>(null);
   const preview = useRef<HTMLPreElement>(null);
 
@@ -137,9 +138,14 @@ export function WorkspaceDiff({ workspacePath }: { workspacePath: string }) {
         </nav>
       </aside>
       <div className="workspace-tool-preview">
-        {selected && <header className="workspace-tool-heading"><div className="workspace-tool-filename"><Icon name="diff" /><strong title={selected}>{selected}</strong></div><small>Unified diff</small></header>}
+        {selected && <header className="workspace-tool-heading"><div className="workspace-tool-filename"><Icon name="diff" /><strong title={selected}>{selected}</strong></div>
+          <div className="workspace-tool-actions">
+            <button type="button" className="text-button" aria-pressed={wrapLines} onClick={() => setWrapLines(value => !value)}>Wrap lines</button>
+            <small>Unified diff</small>
+          </div>
+        </header>}
         {error && <p className="action-error" role="alert">{error}</p>}
-        {selected ? <pre ref={preview} tabIndex={0} className="workspace-tool-code workspace-diff-code" aria-label="Unified diff">{loading ? 'Loading diff…' : !error && (diff ? coloredDiff : 'No text changes.')}</pre>
+        {selected ? <pre ref={preview} tabIndex={0} className={`workspace-tool-code workspace-diff-code${wrapLines ? ' wrap-lines' : ''}`} aria-label="Unified diff">{loading ? 'Loading diff…' : !error && (diff ? coloredDiff : 'No text changes.')}</pre>
           : <div className="workspace-tool-empty"><Icon name="diff" /><strong>{loading ? 'Checking for changes…' : error ? 'Changes unavailable' : 'Working tree is clean'}</strong><p>Staged, unstaged, and untracked files appear here.</p></div>}
       </div>
     </div>
