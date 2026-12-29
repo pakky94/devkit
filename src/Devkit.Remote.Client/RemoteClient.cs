@@ -50,14 +50,19 @@ public sealed class RemoteClient
 
     public async Task<bool> IsHostReachableAsync(RemoteHost host, CancellationToken ct)
     {
-        using var client = CreateHostClient(host);
-        client.Timeout = TimeSpan.FromSeconds(3);
         try
         {
+            using var client = CreateHostClient(host);
+            client.Timeout = TimeSpan.FromSeconds(3);
             using var response = await client.GetAsync("/remote/v1/health", ct);
             return response.IsSuccessStatusCode;
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or
+            CryptographicException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return false;
         }

@@ -77,14 +77,12 @@ internal static class WorkspaceDiffEndpoints
             string text;
             try { text = new UTF8Encoding(false, true).GetString(bytes); }
             catch (DecoderFallbackException) { return Results.Ok(new DiffResponse(null, "File is not valid UTF-8; text diff is unavailable.")); }
-            diff.Append("--- /dev/null\n+++ b/").Append(file).Append('\n').Append("@@ -0,0 +1,")
-                .Append(text.Length == 0 ? 0 : text.Count(c => c == '\n') + (text.EndsWith('\n') ? 0 : 1))
-                .Append(" @@\n");
-            foreach (var line in text.Length == 0 ? [] : text.Split('\n'))
-            {
-                if (line.Length == 0 && text.EndsWith('\n')) break;
-                diff.Append('+').Append(line).Append('\n');
-            }
+            var lines = text.Split('\n');
+            var lineCount = text.Length == 0 || text.EndsWith('\n') ? lines.Length - 1 : lines.Length;
+            diff.Append("--- /dev/null\n+++ b/").Append(file).Append('\n')
+                .Append("@@ -0,0 +1,").Append(lineCount).Append(" @@\n");
+            for (var index = 0; index < lineCount; index++)
+                diff.Append('+').Append(lines[index]).Append('\n');
         }
         if (Encoding.UTF8.GetByteCount(diff.ToString()) > MaxDiffBytes) return TooLarge();
         return Results.Ok(new DiffResponse(null, diff.ToString()));

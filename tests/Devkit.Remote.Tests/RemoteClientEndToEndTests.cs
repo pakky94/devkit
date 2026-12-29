@@ -69,6 +69,14 @@ public sealed class RemoteClientEndToEndTests
             }
 
             using var localHttp = new HttpClient { BaseAddress = new Uri(localAddress) };
+            const string missingHostId = "missing-credential";
+            registry.Add(enrolled with { Id = missingHostId, ClientThumbprint = "missing" });
+            using var hosts = JsonDocument.Parse(await localHttp.GetStringAsync("/client/v1/hosts", token));
+            var connected = hosts.RootElement.EnumerateArray().ToDictionary(
+                host => host.GetProperty("id").GetString()!, host => host.GetProperty("connected").GetBoolean());
+            Assert.True(connected[enrolled.Id]);
+            Assert.False(connected[missingHostId]);
+
             using var response = await localHttp.PostAsJsonAsync(
                 $"/client/v1/hosts/{enrolled.Id}/remote/v1/sessions/ses_e2e/prompt",
                 new { text = "continue through proxy" },
@@ -183,6 +191,7 @@ public sealed class RemoteClientEndToEndTests
             await next();
         });
         app.MapPairingEndpoints();
+        app.MapGet("/remote/v1/health", () => Results.Ok());
         app.MapPost("/remote/v1/sessions/{sessionId}/prompt", async (HttpContext context, string sessionId) =>
         {
             var body = await context.Request.ReadFromJsonAsync<PromptBody>(context.RequestAborted);

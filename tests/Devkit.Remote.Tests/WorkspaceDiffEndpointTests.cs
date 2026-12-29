@@ -32,7 +32,7 @@ public sealed class WorkspaceDiffEndpointTests
             await File.WriteAllTextAsync(Path.Combine(root, "staged.txt"), "staged changed\n", token);
             await GitAsync(root, token, "add", "staged.txt");
             await File.WriteAllTextAsync(Path.Combine(root, "unstaged.txt"), "unstaged changed\n", token);
-            await File.WriteAllTextAsync(Path.Combine(root, "untracked.txt"), "brand new\n", token);
+            await File.WriteAllTextAsync(Path.Combine(root, "untracked.txt"), "brand new\n\nanother line\n", token);
 
             var listResponse = await client.GetAsync(DiffUrl(root), token);
             Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
@@ -48,7 +48,7 @@ public sealed class WorkspaceDiffEndpointTests
             Assert.Contains("+unstaged changed", await ReadDiffAsync(client, root, "unstaged.txt", token));
             var untrackedDiff = await ReadDiffAsync(client, root, "untracked.txt", token);
             Assert.Contains("--- /dev/null", untrackedDiff);
-            Assert.Contains("+brand new", untrackedDiff);
+            Assert.EndsWith("@@ -0,0 +1,3 @@\n+brand new\n+\n+another line\n", untrackedDiff);
         }
         finally
         {

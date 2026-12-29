@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const terminalMocks = vi.hoisted(() => ({
@@ -38,6 +39,10 @@ vi.mock('@xterm/addon-fit', () => ({
 }));
 
 import TerminalPanel from '../src/TerminalPanel';
+import { WorkspaceWindows } from '../src/WorkspaceWindows';
+import { createEmptyWorkspaceLayout, openTerminalInPane } from '../src/workspaceLayout';
+import type { WorkspaceLayout } from '../src/types';
+import type { FileBrowserHandle } from '../src/WorkspaceFileBrowser';
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -98,5 +103,41 @@ describe('terminal input readiness', () => {
 
     fireEvent.click(container.querySelector('.terminal-surface')!);
     expect(terminalMocks.focus).toHaveBeenCalledTimes(2);
+  });
+
+  it('switches the attached shell when selecting another terminal in the same workspace', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    const first = openTerminalInPane(createEmptyWorkspaceLayout(), 'pane-1', 'terminal:first');
+    const both = openTerminalInPane(first, 'pane-1', 'terminal:second');
+    const initialLayout = {
+      ...both,
+      windows: both.windows.map(window => ({ ...window, shellId: `shell-${window.id}`, title: window.id })),
+    };
+
+    function Workspace() {
+      const [layout, setLayout] = useState<WorkspaceLayout | null>(initialLayout);
+      const fileBrowser = useRef<FileBrowserHandle>(null);
+      return <WorkspaceWindows layout={layout} setLayout={setLayout}
+        workspacePath="/repo" connection={{ snapshot: null, message: '' }} sessions={[]}
+        layoutError="" selectedSessionId={null} onOpenSession={vi.fn()} terminalCwd={null}
+        onClearTerminal={vi.fn()} onCreateSession={vi.fn()} fileBrowser={fileBrowser} canReviewChanges />;
+    }
+
+    render(<Workspace />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const previous = MockWebSocket.instances[0]!;
+    act(() => previous.onopen?.());
+    expect(previous.send).toHaveBeenCalledWith(JSON.stringify({ type: 'attach', id: 'shell-terminal:second' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'terminal:first' }));
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(2));
+    expect(previous.close).toHaveBeenCalledOnce();
+    const current = MockWebSocket.instances[1]!;
+    act(() => current.onopen?.());
+    expect(current.send).toHaveBeenCalledWith(JSON.stringify({ type: 'attach', id: 'shell-terminal:first' }));
   });
 });

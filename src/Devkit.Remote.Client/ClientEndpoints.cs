@@ -40,6 +40,14 @@ public static class ClientEndpoints
 
     private static async Task ProxyAsync(HttpContext context)
     {
+        var isWebSocket = context.WebSockets.IsWebSocketRequest;
+        if (isWebSocket && !string.Equals(context.Request.Headers.Origin.ToString(),
+                $"{context.Request.Scheme}://{context.Request.Host}", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         var registry = context.RequestServices.GetRequiredService<HostRegistry>();
         var host = registry.Find(context.Request.RouteValues["id"]?.ToString() ?? "");
         if (host is null) { context.Response.StatusCode = 404; return; }
@@ -53,7 +61,7 @@ public static class ClientEndpoints
         var remoteClient = context.RequestServices.GetRequiredService<RemoteClient>();
         try
         {
-            if (context.WebSockets.IsWebSocketRequest)
+            if (isWebSocket)
                 await RemoteClient.ProxyWebSocketAsync(context, host, remoteClient, "/remote/v1/" + path);
             else
                 await RemoteClient.ProxyHttpAsync(context, host, remoteClient, "/remote/v1/" + path);

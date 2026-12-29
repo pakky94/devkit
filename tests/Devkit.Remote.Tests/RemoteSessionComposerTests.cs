@@ -19,7 +19,11 @@ public sealed class RemoteSessionComposerTests
         var handler = new ComposerHandler([]);
         using var openCode = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestBodySize = 64 * 1024;
+            options.Listen(IPAddress.Loopback, 0);
+        });
         builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
         await using var app = builder.Build();
         app.MapSessionActionEndpoints();
@@ -29,15 +33,21 @@ public sealed class RemoteSessionComposerTests
         using var client = new HttpClient { BaseAddress = new Uri(address) };
         client.DefaultRequestHeaders.Add("Origin", address);
 
-        using var response = await client.PostAsJsonAsync("/remote/v1/sessions/ses_example/prompt",
-            new { text = "describe this", files = new[] { new { uri = "data:image/png;base64,AAAA", name = "shot.png" } } }, token);
+        const string promptUrl = "/remote/v1/sessions/ses_example/prompt";
+        var uri = "data:image/png;base64," + new string('A', 128 * 1024);
+        using var response = await client.PostAsJsonAsync(promptUrl,
+            new { text = "describe this", files = new[] { new { uri, name = "shot.png" } } }, token);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         using var body = JsonDocument.Parse(Assert.IsType<string>(handler.PromptBody));
         Assert.Equal("describe this", body.RootElement.GetProperty("text").GetString());
         var file = Assert.Single(body.RootElement.GetProperty("files").EnumerateArray());
-        Assert.Equal("data:image/png;base64,AAAA", file.GetProperty("uri").GetString());
+        Assert.Equal(uri, file.GetProperty("uri").GetString());
         Assert.Equal("shot.png", file.GetProperty("name").GetString());
+
+        using var oversized = await client.PostAsJsonAsync(promptUrl,
+            new { files = new[] { new { uri = "data:image/png;base64," + new string('A', 8 * 1024 * 1024) } } }, token);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ import { Icon } from './components/Icon';
 import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
 
 type Props = {
+  actionsDisabled?: boolean;
   session: SessionEntry;
   latestUsage?: TokenUsage;
   subagentsControl?: ReactNode;
@@ -32,7 +33,7 @@ function formatTokens(value: number) {
   return Math.round(value).toLocaleString();
 }
 
-export function SessionComposer({ session, latestUsage, subagentsControl }: Props) {
+export function SessionComposer({ session, latestUsage, subagentsControl, actionsDisabled = false }: Props) {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [preview, setPreview] = useState<Attachment | null>(null);
@@ -109,11 +110,13 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
 
   async function sendPrompt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const prompt = text.trim(); if ((!prompt && !attachments.length) || pending) return;
+    const prompt = text.trim();
+    if ((!prompt && !attachments.length) || pending || actionsDisabled) return;
     setPending('prompt'); setError('');
     try {
       const files = attachments.map(attachment => ({ uri: attachment.url, name: attachment.name }));
       const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt, files }) });
+      if (response.status === 413) throw new Error('Prompt is too large. Remove or resize attachments and try again.');
       if (!response.ok) throw new Error(`Could not send prompt (${response.status}).`);
       setText('');
       setAttachments([]);
@@ -211,22 +214,22 @@ export function SessionComposer({ session, latestUsage, subagentsControl }: Prop
         <div className="composer-send-controls">
           <input ref={picker} className="sr-only" type="file" multiple onChange={event => { if (event.target.files) void addFiles(event.target.files); event.target.value = ''; }} />
           <button type="button" className="composer-attach-button" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()} disabled={Boolean(pending)}>＋</button>
-          {running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}
-          <button className="send-button" type="submit" disabled={(!text.trim() && !attachments.length) || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
+          {running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={actionsDisabled || Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}
+          <button className="send-button" type="submit" disabled={actionsDisabled || (!text.trim() && !attachments.length) || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
         </div>
       </div>
       <div className="composer-toolbar">
-        <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={Boolean(pending) || !options?.models?.length}>
+        <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={actionsDisabled || Boolean(pending) || !options?.models?.length}>
           {!selectedModelKey && <option value="">{modelPlaceholder}</option>}
           {effectiveModel && !selectedModel && <option value={selectedModelKey}>{effectiveModel.id}</option>}
           {options?.models?.map(model => <option value={modelKey(model)} key={modelKey(model)}>{model.name}</option>)}
         </select></label>
-        <label className="composer-control"><span>Agent</span><select aria-label="Session agent" title="Session agent" value={selectedAgent} onChange={event => void changeAgent(event.target.value)} disabled={Boolean(pending) || !options?.agents?.length}>
+        <label className="composer-control"><span>Agent</span><select aria-label="Session agent" title="Session agent" value={selectedAgent} onChange={event => void changeAgent(event.target.value)} disabled={actionsDisabled || Boolean(pending) || !options?.agents?.length}>
           {!selectedAgent && <option value="">{agentPlaceholder}</option>}
           {selectedAgent && !(options?.agents ?? []).some(agent => agent.id === selectedAgent) && <option value={selectedAgent}>{selectedAgent}</option>}
           {options?.agents?.map(agent => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
         </select></label>
-        {variants.length > 0 && <label className="composer-control"><span>Thinking</span><select aria-label="Thinking level" title="Thinking level" value={variant} onChange={event => void changeModel(selectedModelKey, event.target.value)} disabled={Boolean(pending)}>
+        {variants.length > 0 && <label className="composer-control"><span>Thinking</span><select aria-label="Thinking level" title="Thinking level" value={variant} onChange={event => void changeModel(selectedModelKey, event.target.value)} disabled={actionsDisabled || Boolean(pending)}>
           <option value="">Default</option>
           {variants.map(value => <option value={value} key={value}>{value}</option>)}
         </select></label>}

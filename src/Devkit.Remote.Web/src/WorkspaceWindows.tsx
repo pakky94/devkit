@@ -105,7 +105,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
   if (!workspacePath) {
     return <div className="conversation-workspace">
       {selectedSessionId
-        ? <AgentWindow session={sessions.find(item => item.id === selectedSessionId)} sessionId={selectedSessionId} error={connection.message} children={connection.snapshot?.children} childrenUnavailable={connection.snapshot?.childrenUnavailable} />
+        ? <AgentWindow key={selectedSessionId} session={sessions.find(item => item.id === selectedSessionId)} sessionId={selectedSessionId} error={connection.message} children={connection.snapshot?.children} childrenUnavailable={connection.snapshot?.childrenUnavailable} />
         : <div className="workspace-empty"><div className="conversation-symbol"><Icon name="folder" /></div><h2>Choose a workspace</h2><p>Select a project workspace in the sidebar, or choose an unassigned session to open its conversation.</p></div>}
     </div>;
   }
@@ -194,6 +194,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
              </div>}
             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
             {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow
+              key={activeWindow.sessionId}
               session={sessions.find(item => item.id === activeWindow.sessionId)}
               sessionId={activeWindow.sessionId}
               children={connection.snapshot?.children}
@@ -201,7 +202,7 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               onOpenSubagent={child => openSession(pane.id, child)}
             />}
             {activeWindow?.kind === 'terminal' && <React.Suspense fallback={<div className="terminal-loading" role="status">Loading terminal…</div>}>
-              <TerminalPanel cwd={workspacePath} shellId={activeWindow.shellId} onShellId={(shellId: string | null) => updateLayout(current => ({
+              <TerminalPanel key={activeWindow.id} cwd={workspacePath} shellId={activeWindow.shellId} onShellId={(shellId: string | null) => updateLayout(current => ({
                 ...current,
                 windows: current.windows.map(window => window.id === activeWindow.id ? { ...window, shellId } : window),
               }))} onClose={() => closeWindow(activeWindow.id)} />

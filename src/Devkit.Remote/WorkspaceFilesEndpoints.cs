@@ -2,6 +2,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Devkit.Remote;
 
@@ -9,13 +10,16 @@ internal static class WorkspaceFilesEndpoints
 {
     private const int MaxEntries = 300;
     internal const int MaxFileBytes = 1024 * 1024;
+    // JSON can encode one UTF-8 byte as a six-byte escape. Leave room for the paths and object.
+    private const int MaxSaveRequestBytes = 6 * MaxFileBytes + 64 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/workspace-files", ListAsync);
         api.MapGet("/workspace-file", ReadAsync);
-        api.MapPut("/workspace-file", WriteAsync);
+        api.MapPut("/workspace-file", WriteAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxSaveRequestBytes));
     }
 
     private static async Task<IResult> ListAsync(string? workspacePath, string? directory, WorkspaceCatalog catalog, CancellationToken token)

@@ -1,11 +1,13 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Devkit.Remote;
 
 public static class SessionActionEndpoints
 {
     private const string OlderMessagesEndpoint = "SessionOlderMessages";
+    private const int MaxPromptRequestBytes = 8 * 1024 * 1024;
 
     public static void MapSessionActionEndpoints(this WebApplication app)
     {
@@ -50,12 +52,13 @@ public static class SessionActionEndpoints
             !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
             string.IsNullOrWhiteSpace(request.Text) && (request.Files is null || request.Files.Count == 0) || request.Text?.Length > 16_000 ||
             request.Files is { Count: > 10 } || request.Files?.Any(file =>
-                string.IsNullOrWhiteSpace(file.Uri) || file.Uri.Length > 20_000_000 ||
+                file is null || string.IsNullOrWhiteSpace(file.Uri) ||
                 !file.Uri.StartsWith("data:", StringComparison.Ordinal) ||
                 file.Name is { Length: > 512 }) == true
                 ? Results.BadRequest(new { error = "Prompt must contain text or up to 10 valid attachments within size limits." })
                 : await Forward(adapter, sessionId, "prompt", HttpMethod.Post,
-                    new { text = request.Text ?? "", files = request.Files }, token));
+                    new { text = request.Text ?? "", files = request.Files }, token))
+            .WithMetadata(new RequestSizeLimitAttribute(MaxPromptRequestBytes));
 
         api.MapGet("/{sessionId}/composer-options", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
         {

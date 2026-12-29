@@ -46,7 +46,7 @@ public sealed class WorkspaceFilesEndpointTests
             using var json = JsonDocument.Parse(await read.Content.ReadAsStringAsync(token));
             Assert.Equal("updated", json.RootElement.GetProperty("content").GetString());
             var exactLimit = await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                new { workspacePath = root, file = "note.txt", content = new string('x', 1024 * 1024) }, token);
+                new { workspacePath = root, file = "note.txt", content = new string('<', 1024 * 1024) }, token);
             Assert.Equal(HttpStatusCode.NoContent, exactLimit.StatusCode);
             Assert.Equal(1024 * 1024, new FileInfo(Path.Combine(root, "note.txt")).Length);
             var overLimit = await client.PutAsJsonAsync("/remote/v1/workspace-file",
@@ -373,7 +373,11 @@ public sealed class WorkspaceFilesEndpointTests
     private static async Task<WebApplication> StartAsync(string root, string catalogPath)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestBodySize = 64 * 1024;
+            options.Listen(IPAddress.Loopback, 0);
+        });
         var catalog = new WorkspaceCatalog(catalogPath);
         catalog.RegisterProject(root);
         builder.Services.AddSingleton(catalog);

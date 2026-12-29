@@ -86,6 +86,48 @@ describe('session transcript history', () => {
     expect(getByRole('status', { name: 'Finished' })).toBeTruthy();
   });
 
+  it('keeps the transcript and draft but pauses actions until a fresh snapshot', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
+      ok: true, status: 200, json: async () => ({ models: [], agents: [] }),
+    }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const session: SessionEntry = { id: 'ses_reconnect', title: 'Session', directory: '/repo', status: 'running' };
+    const snapshot: SessionSnapshot = {
+      sessions: [session], selectionUnavailable: false,
+      selected: {
+        session, olderCursor: null,
+        messages: [{ id: 'note', role: 'assistant', text: 'Still visible' }],
+        requests: [{ id: 'req_1', kind: 'permission', title: 'Approve change', resources: [] }],
+      },
+    };
+    const { getByRole, getByText, queryByRole } = render(<AgentWindow sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
+    const draft = getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(draft, { target: { value: 'Keep my draft' } });
+    expect(getByRole('button', { name: 'Allow once' }).hasAttribute('disabled')).toBe(false);
+
+    act(() => MockWebSocket.instances[0]?.onclose?.());
+    expect(getByRole('status', { name: 'Disconnected. Reconnecting…' })).toBeTruthy();
+    expect(getByText('Still visible')).toBeTruthy();
+    expect(getByRole('button', { name: 'Allow once' }).hasAttribute('disabled')).toBe(true);
+    expect(getByRole('button', { name: 'Interrupt' }).hasAttribute('disabled')).toBe(true);
+    expect(getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(2));
+    act(() => MockWebSocket.instances[1]?.sendSnapshot({
+      ...snapshot,
+      selected: { ...snapshot.selected!, session: { ...session, status: 'succeeded' }, requests: [] },
+    }));
+    expect(getByRole('status', { name: 'Finished' })).toBeTruthy();
+    expect(queryByRole('button', { name: 'Allow once' })).toBeNull();
+    expect(queryByRole('button', { name: 'Interrupt' })).toBeNull();
+    expect(getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false);
+    expect(draft.value).toBe('Keep my draft');
+  });
+
   it('automatically fills a short initial transcript with older messages', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
       ok: true,

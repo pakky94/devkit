@@ -56,15 +56,6 @@ app.Use(async (context, next) =>
             return;
         }
     }
-    if (context.WebSockets.IsWebSocketRequest)
-    {
-        var origin = context.Request.Headers.Origin.ToString();
-        if (!string.Equals(origin, $"{context.Request.Scheme}://{context.Request.Host}", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return;
-        }
-    }
     await next();
 });
 app.Use(async (context, next) =>
