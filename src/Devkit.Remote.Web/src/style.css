@@ -325,6 +325,9 @@ a { color: inherit; text-decoration: none; }
 .workspace-tool-filename { flex: 1; }
 .workspace-tool-filename strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tool-code { min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 12px; border: 0; border-radius: 0; background: #fcfdfc; color: #2f3c32; font: 12px/1.65 var(--mono); white-space: pre; }
+.workspace-tool-code.wrap-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-file-markdown { font-family: inherit; }
+.workspace-file-markdown .markdown-body { max-width: 860px; margin: 0 auto; padding: 0 12px 24px; }
 textarea.workspace-tool-code { width: 100%; resize: none; tab-size: 4; }
 .workspace-diff-code .diff-added { background: #e3f4e7; color: #215e36; }
 .workspace-diff-code .diff-removed { background: #fae7e6; color: #8c3235; }

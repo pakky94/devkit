@@ -63,6 +63,24 @@ describe('workspace file browser', () => {
     expect(fileRequest?.searchParams.get('file')).toBe('src/nested.txt');
   });
 
+  it('toggles line wrapping and Markdown preview without changing file contents', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'README.md', isDirectory: false, readable: true }] });
+      return Response.json({ content: '# Hello\n\nA **preview**.' });
+    });
+    render(<WorkspaceFileBrowser workspacePath="/repo" />);
+    fireEvent.click(await screen.findByText('README.md'));
+    const editor = await screen.findByLabelText('File contents');
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap lines' }));
+    expect(editor.classList.contains('wrap-lines')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Markdown' }));
+    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeTruthy();
+    expect(screen.getByText('preview').tagName).toBe('STRONG');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }));
+    expect((await screen.findByLabelText('File contents') as HTMLTextAreaElement).value).toBe('# Hello\n\nA **preview**.');
+  });
+
   it('keeps dirty content across tab switches and guards closing the Files tab', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost');
