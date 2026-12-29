@@ -5,7 +5,7 @@ namespace Devkit.Remote.Tests;
 public sealed class WorkspaceCatalogTests
 {
     [Fact]
-    public void ProjectsAndLayoutsSurviveCatalogRestart()
+    public void RenamingAProjectPreservesItsPathAndLayoutAcrossCatalogRestart()
     {
         var root = Path.Combine(Path.GetTempPath(), "devkit-remote-catalog-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -24,11 +24,11 @@ public sealed class WorkspaceCatalogTests
                 null,
                 0.5);
             catalog.SaveLayout(projectPath, layout);
+            Assert.True(catalog.RenameProject(projectPath, "Display name"));
 
             var reopened = new WorkspaceCatalog(statePath);
 
-            Assert.Single(reopened.Projects);
-            Assert.Equal(projectPath, reopened.Projects[0].Path);
+            Assert.Equal(new RegisteredProject("Display name", projectPath), Assert.Single(reopened.Projects));
             var restored = reopened.GetLayout(projectPath);
             Assert.Equal(layout.SplitDirection, restored.SplitDirection);
             Assert.Equal(layout.SplitRatio, restored.SplitRatio);

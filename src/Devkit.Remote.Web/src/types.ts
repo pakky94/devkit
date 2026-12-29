@@ -1,9 +1,3 @@
-export interface ProjectEntry {
-  name: string;
-  path: string;
-  isGit: boolean;
-}
-
 export interface WorkspaceEntry {
   path: string;
   name: string;
@@ -16,11 +10,6 @@ export interface ProjectTreeItem {
   path: string;
   isGit: boolean;
   workspaces: WorkspaceEntry[];
-}
-
-export interface WorktreeEntry {
-  path: string;
-  branch: string | null;
 }
 
 export interface SessionEntry {

@@ -42,6 +42,24 @@ internal sealed class WorkspaceCatalog
         }
     }
 
+    internal bool RenameProject(string path, string name)
+    {
+        lock (_gate)
+        {
+            var index = _state.Projects.FindIndex(project => PathComparer.Equals(project.Path, path));
+            if (index < 0) return false;
+            var project = _state.Projects[index];
+            _state.Projects[index] = project with { Name = name };
+            try { Save(); }
+            catch
+            {
+                _state.Projects[index] = project;
+                throw;
+            }
+            return true;
+        }
+    }
+
     internal WorkspaceLayout GetLayout(string path)
     {
         lock (_gate)

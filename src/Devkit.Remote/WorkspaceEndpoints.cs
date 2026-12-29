@@ -17,6 +17,7 @@ internal static class WorkspaceEndpoints
         api.MapGet("/workspace-sessions", SearchWorkspaceSessionsAsync);
         api.MapPost("/workspace-sessions", CreateWorkspaceSessionAsync);
         api.MapPost("/registered-projects", RegisterProjectAsync);
+        api.MapPatch("/registered-projects", RenameProject);
         api.MapDelete("/registered-projects", UnregisterProject);
         api.MapGet("/workspace-layout", GetLayoutAsync);
         api.MapPut("/workspace-layout", SaveLayoutAsync);
@@ -102,7 +103,18 @@ internal static class WorkspaceEndpoints
         return Results.Created("/remote/v1/registered-projects", new RegisteredProject(Path.GetFileName(path), path));
     }
 
-    private static IResult UnregisterProject(string? path, WorkspaceCatalog catalog)
+    private static IResult RenameProject(RenameProjectRequest request, WorkspaceCatalog catalog)
+    {
+        var name = request.Name?.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 120 || name.Any(char.IsControl))
+            return Results.BadRequest(new { error = "Enter a project name of 1–120 characters without control characters." });
+        return UpdateRegisteredProject(request.Path, path => catalog.RenameProject(path, name));
+    }
+
+    private static IResult UnregisterProject(string? path, WorkspaceCatalog catalog) =>
+        UpdateRegisteredProject(path, catalog.UnregisterProject);
+
+    private static IResult UpdateRegisteredProject(string? path, Func<string, bool> update)
     {
         if (string.IsNullOrWhiteSpace(path))
             return Results.BadRequest(new { error = "A registered project path is required." });
@@ -110,7 +122,7 @@ internal static class WorkspaceEndpoints
         try { full = Path.GetFullPath(path); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         { return Results.BadRequest(new { error = "Invalid project directory path." }); }
-        return catalog.UnregisterProject(full) ? Results.NoContent() : Results.NotFound();
+        return update(full) ? Results.NoContent() : Results.NotFound(new { error = "Project is no longer registered." });
     }
 
     private static async Task<IResult> SearchWorkspaceSessionsAsync(
@@ -228,6 +240,7 @@ internal static class WorkspaceEndpoints
     private sealed record ProjectTreeItem(string Name, string Path, bool IsGit, WorkspaceTreeItem[] Workspaces);
     private sealed record WorkspaceTreeItem(string Path, string Name, string? Branch, bool IsMain);
     internal sealed record RegisterProjectRequest(string? Path);
+    internal sealed record RenameProjectRequest(string? Path, string? Name);
     internal sealed record CreateWorkspaceSessionRequest(string? WorkspacePath);
     internal sealed record WorkspaceLayoutRequest(
         string? WorkspacePath,

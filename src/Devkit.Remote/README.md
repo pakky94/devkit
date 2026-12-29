@@ -35,9 +35,12 @@ The client agent binds to loopback, keeps an independently reachable/offline sta
 
 ## Project and worktree API
 
+Open **Projects** to see registered projects and their workspaces. Use **Add project** to paste a host folder path or browse for one. **Edit project** lets you change its display name or remove the registration. On a Git project, use **New worktree** from its project card or workspace navigation.
+
 The same-origin `/remote/v1` API can browse directories and create project directories or Git worktrees:
 
 - `GET /projects?path=/absolute/directory` lists child directories (with an `isGit` flag). If `path` is omitted, the host uses `~/Projects` when it exists, otherwise the host user's home directory.
+- Add `browse=true` to `GET /projects` to get the current path, its parent path, and child folder names and paths without checking each folder for Git.
 - `GET /projects/root` returns that default directory so a browser can begin browsing without guessing a host path.
 - `POST /projects` with `{"parentPath":"/absolute/directory","name":"project"}` creates a child directory.
 - `GET /worktrees?projectPath=/absolute/git/repository` lists linked worktrees.
@@ -50,6 +53,7 @@ Project and workspace organization uses these endpoints:
 - `GET /registered-projects` lists explicitly registered projects and their workspace paths. Git workspaces include the registered checkout and each linked worktree.
 - `GET /workspace-sessions?workspacePath=/absolute/checkout&search=term&cursor=...` searches session titles in exactly one registered workspace. Results are paginated; pass the returned `nextCursor` to load the next page. Searching does not open sessions.
 - `POST /registered-projects` with `{"path":"/absolute/existing/directory"}` registers an existing folder or repository. A path inside a Git checkout resolves to that checkout's root.
+- `PATCH /registered-projects` with `{"path":"/absolute/project","name":"Display name"}` updates the name without changing the registered path.
 - `DELETE /registered-projects?path=/absolute/project` unregisters it from the sidebar; it does not delete the folder, repository, or worktrees.
 - `GET /workspace-layout?workspacePath=/absolute/checkout` reads saved tab and split-pane state.
 - `PUT /workspace-layout` saves that state with `workspacePath`, `windows`, `panes`, `closedSessionIds`, `splitDirection`, and `splitRatio`.

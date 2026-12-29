@@ -13,3 +13,9 @@ export function errorMessage(error: unknown, fallback: string): string {
 export async function readJson<T>(response: Response): Promise<T> {
   return await response.json() as T;
 }
+
+export async function requireSuccess(response: Response, action: string): Promise<void> {
+  if (response.ok) return;
+  const body = await response.json().catch(() => null);
+  throw new Error(body?.detail || body?.error || `${action} (${response.status}).`);
+}

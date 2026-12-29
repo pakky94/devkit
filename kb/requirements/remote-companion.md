@@ -10,6 +10,8 @@ The operator can browse existing host directories, create a project directory, a
 
 A **project** is a folder or Git repository the operator explicitly registers. Browsing a folder does not register it. The separate **New folder** action creates only a directory; registering that directory is a distinct action. Unregistering a project never deletes files.
 
+**Projects** lists the selected host’s registered projects and their workspaces. In the local host UI, **Add project** accepts a folder path or opens a folder picker. **Edit project** changes the display name or removes the registration; changing the display name preserves the project path and its workspace layouts. Git projects offer **New worktree** in both the project list and workspace navigation, without requiring the operator to browse to the repository. The paired client can open registered workspaces from Projects.
+
 A project contains one **workspace** for its registered path and one for each Git worktree linked to that repository. A workspace is identified by its working-directory path; the same path appears only once under a project. Existing worktrees are discovered from Git. Creating a worktree creates and opens its workspace without automatically starting an agent or terminal.
 
 A workspace contains **windows** represented as tabs: explicitly opened OpenCode sessions, interactive terminals, and the Files and Changes tools. Merely discovering an existing OpenCode session with a matching working directory does not add a tab. **Resume session** searches titles among sessions whose working directory exactly matches the workspace path, with cursor-based pagination; selecting a result opens and persists that session as a workspace tab. The operator can keep multiple tabs and arrange them in split panes. Opening Files or Changes again focuses the existing tab in that workspace; Changes is available for Git workspaces. A session with no registered matching workspace remains available under **Unassigned**, where the operator can register its directory as a project.
@@ -25,6 +27,18 @@ Switching workspaces does not discard tab and pane edits awaiting a host save. R
 The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Tabs can be reordered within a pane or dragged between split panes; the saved tab order and pane assignment persist with the workspace layout. Split and pane-resize controls live with the workspace tabs.
 
 **Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. Existing sessions do not automatically become tabs. When the operator searches and resumes a session from one worktree, it appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its explicitly opened session/terminal tabs and pane layout.
+
+## Create a worktree from a branch
+
+In the local host UI, **New worktree** asks for a new branch name and **Start from**. **Start from** lists local branches and locally known remote-tracking branches, labeled to distinguish them. Opening the form does not fetch from a remote. The initial selection is the branch checked out at the project's registered path, regardless of which workspace is open in the browser. If the registered checkout has a detached HEAD, the operator must choose a starting branch.
+
+The form previews the full host path before creation. By default, Remote derives a folder name from the branch name (for example, `feature/search` becomes `feature-search`) and puts it in a dedicated subfolder for the registered project under the host's worktree base. Project subfolders are distinct even for repositories with the same folder name, and changing a project's display name does not change its subfolder. If a file or folder already occupies the destination, Remote reports the conflict and leaves the operator to choose another destination. It does not overwrite the path or silently add a suffix.
+
+The default base is `~/.devkit/worktrees` in the Remote host user's home directory. Remote creates the default base and project subfolders as needed, including on installations without the Devkit CLI. The operator can change the host-wide base for future worktrees, or use **Advanced** to override the destination for one creation. A custom base and the parent of a one-time destination must already exist on the host. Changing the base does not move existing worktrees.
+
+**Advanced → Use existing branch** lists local branches and hides **Start from**. If the selected branch is already checked out elsewhere in the repository, Remote reports the conflict instead of forcing the checkout.
+
+**Scenario:** Given `/src/tools` and `/client/tools` are separate registered repositories, when the operator enters `feature/search` in both, the preview shows `feature-search` under a different project subfolder for each. If `/src/tools` already has a file or folder at its proposed destination, only that project needs an override. See the [worktree destination decision](../decisions/remote-worktree-destinations.md).
 
 ## Continue an existing OpenCode session
 

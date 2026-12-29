@@ -1,18 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { api, clientApi, clientMode, selectedHostId } from './api';
+import { api, clientApi, clientMode, errorMessage, requireSuccess, selectedHostId } from './api';
 import { Icon } from './components/Icon';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
 import type { FileBrowserHandle } from './WorkspaceFileBrowser';
-import { DirectoryCard, ProjectCard, WorktreeSection } from './ProjectCards';
-import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry } from './types';
-import { errorMessage } from './api';
+import { ProjectsPage, type ProjectAction } from './ProjectsPage';
+import { ProjectDialog } from './ProjectDialog';
+import type { ConnectionState, ProjectTreeItem, SessionEntry } from './types';
 import { PairClientDialog } from './PairClientDialog';
 import { ClientHostsPage } from './ClientHostsPage';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 
-type View = 'projects' | 'worktrees' | 'sessions';
+type View = 'projects' | 'sessions';
 
 export function App() {
   if (clientMode && !selectedHostId) return <ClientHostsPage />;
@@ -55,17 +55,16 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
               <span className="host-dot" /><span className="host-card-copy"><strong>Local host</strong><small>Loopback only</small></span><span className="host-menu" aria-hidden="true">···</span>
             </button>}
         <nav className="primary-nav" aria-label="Main">
-          {!clientMode && <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => selectView('projects')}><Icon name="folder" />Projects</button>}
-          {!clientMode && <button className={`nav-item ${activeView === 'worktrees' ? 'active' : ''}`} aria-current={activeView === 'worktrees' ? 'page' : undefined} onClick={() => selectView('worktrees')}><Icon name="branch" />Worktrees</button>}
+          <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => selectView('projects')}><Icon name="folder" />Projects</button>
           <button className={`nav-item ${activeView === 'sessions' ? 'active' : ''}`} aria-current={activeView === 'sessions' ? 'page' : undefined} onClick={() => setActiveView('sessions')}><Icon name="terminal" />Sessions</button>
         </nav>
         <div className="sidebar-sessions" ref={setSidebarSessionsHost} />
         <div className="sidebar-bottom"><div className="secure-note"><span className="secure-icon">✳</span><p><strong>{clientMode ? 'Remote host.' : 'Local-only access.'}</strong><br />{clientMode ? 'Managed by your local client agent.' : 'Pair a client when ready.'}</p>{!clientMode && <button className="secure-note-action" onClick={() => setShowPairClient(true)}>Pair client</button>}</div><div className="profile"><div className="avatar">D</div><div className="profile-copy"><strong>Developer</strong><small>{clientMode ? 'Remote workspace' : 'Personal workspace'}</small></div></div></div>
       </aside>
       <main className={`main-content ${activeView === 'sessions' ? 'conversation-main' : ''}`} id="overview">
-        {activeView !== 'sessions' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}</strong></div><div className="top-actions"><span className="secure-label"><span />Local-only host</span></div></header>}
+        {activeView === 'projects' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>Projects</strong></div><div className="top-actions"><span className="secure-label"><span />{clientMode ? selectedHostName : 'Local-only host'}</span></div></header>}
         <div className={`page-wrap ${activeView === 'sessions' ? 'conversation-page' : ''}`}>
-          {activeView !== 'sessions' && <div className="welcome-row"><div><p className="eyebrow">YOUR DEVELOPMENT SPACE</p><h1>{activeView === 'worktrees' ? 'Worktrees' : 'Projects'}<span>.</span></h1><p className="subhead">Manage your project directories and checkouts on this host.</p></div><span className="date-chip">REMOTE WORKSPACE</span></div>}
+          {activeView === 'projects' && <div className="welcome-row"><div><h1>Projects<span>.</span></h1><p className="subhead">Open a workspace or manage projects on this host.</p></div></div>}
           <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} fileBrowser={fileBrowser} />
           {activeView !== 'sessions' && <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>}
         </div>
@@ -80,71 +79,30 @@ function workspaceFromUrl() { return new URLSearchParams(location.search).get('w
 
 function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser }: {
   activeView: View; setActiveView: (view: View) => void; sidebarSessionsHost: HTMLDivElement | null;
-  fileBrowser: React.RefObject<FileBrowserHandle | null>;
+  fileBrowser: RefObject<FileBrowserHandle | null>;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(selectedFromUrl());
   const [workspacePath, setWorkspacePath] = useState<string | null>(workspaceFromUrl());
   const [connection, setConnection] = useState<ConnectionState>({ snapshot: null, message: 'Connecting to sessions…' });
-  const [projects, setProjects] = useState<{ items: ProjectEntry[] | null; message: string }>({ items: null, message: 'Checking project availability…' });
   const [registeredProjects, setRegisteredProjects] = useState<{ items: ProjectTreeItem[] | null; message: string }>({ items: null, message: 'Loading projects…' });
   const { layout, layoutError, saveError, setLayout, retrySave } = useWorkspaceLayout(workspacePath);
-  const [currentPath, setCurrentPath] = useState<string | null>(null);
-  const [listingVersion, setListingVersion] = useState(0);
-  const [rootError, setRootError] = useState('');
-  const [selectedProject, setSelectedProject] = useState<ProjectEntry | null>(null);
-  const [showDirectoryForm, setShowDirectoryForm] = useState(false);
-  const [directoryName, setDirectoryName] = useState('');
-  const [directoryPending, setDirectoryPending] = useState(false);
-  const [directoryError, setDirectoryError] = useState('');
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [terminalCwd, setTerminalCwd] = useState<string | null>(null);
+  const refreshVersion = useRef(0);
   async function refreshRegisteredProjects() {
+    const version = ++refreshVersion.current;
     try {
       const response = await fetch(`${api}/registered-projects`);
       if (!response.ok) throw new Error(`Registered projects endpoint returned ${response.status}.`);
       const items = await response.json();
       if (!Array.isArray(items)) throw new Error('Registered projects endpoint returned an unexpected response.');
-      setRegisteredProjects({ items, message: '' });
+      if (version === refreshVersion.current) setRegisteredProjects({ items, message: '' });
     } catch (error) {
-      setRegisteredProjects({ items: null, message: errorMessage(error, 'Could not load registered projects.') });
+      if (version === refreshVersion.current)
+        setRegisteredProjects(previous => ({ ...previous, message: errorMessage(error, 'Could not load registered projects.') }));
     }
   }
   useEffect(() => { void refreshRegisteredProjects(); }, []);
-  useEffect(() => {
-    let active = true;
-    fetch(`${api}/projects/root`).then(async response => {
-      if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`);
-      const data = await response.json();
-      if (!data?.path || typeof data.path !== 'string') throw new Error('Root location endpoint returned an unexpected response.');
-      if (active) { setCurrentPath(data.path); setRootError(''); }
-    }).catch(failure => { if (active) setRootError(errorMessage(failure, 'Could not load a safe browse location.')); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    if (currentPath === null) return () => { active = false; };
-    const url = new URL(`${api}/projects`, location.href);
-    if (currentPath) url.searchParams.set('path', currentPath);
-    fetch(url).then(async response => {
-      if (!response.ok) throw new Error(`Projects endpoint returned ${response.status}.`);
-      const data = await response.json();
-      if (!Array.isArray(data)) throw new Error('Projects endpoint returned an unexpected response.');
-      if (active) setProjects({ items: data, message: '' });
-    }).catch(error => { if (active) setProjects({ items: null, message: errorMessage(error, 'Projects are unavailable.') }); });
-    return () => { active = false; };
-  }, [currentPath, listingVersion]);
-  async function createDirectory(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = directoryName.trim();
-    if (!name || !currentPath || directoryPending) return;
-    setDirectoryPending(true); setDirectoryError('');
-    try {
-      const response = await fetch(`${api}/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentPath: currentPath, name }) });
-      if (!response.ok) throw new Error(`Could not create directory (${response.status}).`);
-      setDirectoryName(''); setShowDirectoryForm(false);
-      setListingVersion(value => value + 1);
-    } catch (failure) { setDirectoryError(errorMessage(failure, 'Could not create directory.')); }
-    finally { setDirectoryPending(false); }
-  }
   useEffect(() => {
     function restoreSelection() {
       const path = workspaceFromUrl();
@@ -191,11 +149,15 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     return () => { active = false; clearTimeout(retry); document.removeEventListener('visibilitychange', reconnectWhenVisible); window.removeEventListener('online', reconnectWhenVisible); currentSocket?.close(); };
   }, []);
   function writeSelection(nextWorkspacePath: string | null, nextSessionId: string | null = null, afterSelection?: () => void) {
+    const select = () => {
+      applySelection(nextWorkspacePath, nextSessionId);
+      afterSelection?.();
+    };
     if (nextWorkspacePath !== workspacePath && fileBrowser.current) {
-      fileBrowser.current.navigate(() => applySelection(nextWorkspacePath, nextSessionId, afterSelection));
-    } else applySelection(nextWorkspacePath, nextSessionId, afterSelection);
+      fileBrowser.current.navigate(select);
+    } else select();
   }
-  function applySelection(nextWorkspacePath: string | null, nextSessionId: string | null, afterSelection?: () => void) {
+  function applySelection(nextWorkspacePath: string | null, nextSessionId: string | null, view: View = 'sessions') {
     const url = new URL(location.href);
     if (nextWorkspacePath) url.searchParams.set('workspace', nextWorkspacePath);
     else url.searchParams.delete('workspace');
@@ -204,48 +166,32 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     history.pushState(null, '', url);
     setWorkspacePath(nextWorkspacePath);
     setSessionId(nextSessionId);
-    setActiveView('sessions');
-    afterSelection?.();
+    setActiveView(view);
   }
   function selectWorkspace(path: string) { writeSelection(path); }
-  function openTerminalForPath(path: string) { writeSelection(path, null, () => setTerminalCwd(path)); }
   function selectSession(session: SessionEntry) {
     const registeredPaths = (registeredProjects.items ?? []).flatMap(project => project.workspaces.map(workspace => workspace.path));
     const matchingPath = registeredPaths.find(path => path === session.directory) ?? null;
     writeSelection(matchingPath, session.id);
   }
-  async function registerProject(path: string): Promise<boolean> {
-    try {
-      const response = await fetch(`${api}/registered-projects`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
-      });
-      if (!response.ok) {
-        const detail = await response.json().catch(() => ({}));
-        throw new Error(detail.error || `Could not register project (${response.status}).`);
-      }
-      const project = await response.json();
-      await refreshRegisteredProjects();
-      writeSelection(project.path);
-      return true;
-    } catch (failure) {
-      setRootError(errorMessage(failure, 'Could not register project.'));
-      return false;
-    }
-  }
-  async function unregisterProject(path: string) {
-    if (!window.confirm(`Remove ${path} from the project list? Files and worktrees will not be deleted.`)) return;
-    const activeProject = (registeredProjects.items ?? []).find(project => project.path === path);
-    const removeActiveWorkspace = activeProject?.workspaces.some(workspace => workspace.path === workspacePath);
+  async function unregisterProject(path: string): Promise<boolean> {
+    const project = registeredProjects.items?.find(project => project.path === path);
+    const removeActiveWorkspace = project?.workspaces.some(workspace => workspace.path === workspacePath);
     async function remove() {
       const url = new URL(`${api}/registered-projects`, location.href); url.searchParams.set('path', path);
       const response = await fetch(url, { method: 'DELETE' });
-      if (response.ok) {
-        await refreshRegisteredProjects();
-        if (removeActiveWorkspace) writeSelection(null);
-      }
+      await requireSuccess(response, 'Could not remove project');
+      if (removeActiveWorkspace) applySelection(null, null, activeView);
+      void refreshRegisteredProjects();
+      return true;
     }
-    if (removeActiveWorkspace && fileBrowser.current) fileBrowser.current.navigate(() => void remove());
-    else await remove();
+    if (removeActiveWorkspace && fileBrowser.current) {
+      const browser = fileBrowser.current;
+      return new Promise((resolve, reject) => {
+        browser.navigate(() => { void remove().then(resolve, reject); }, () => resolve(false));
+      });
+    }
+    return remove();
   }
   async function createWorkspaceSession(path: string): Promise<SessionEntry> {
     const response = await fetch(`${api}/workspace-sessions`, {
@@ -264,34 +210,27 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     return session;
   }
   const snapshot = connection.snapshot;
-  const registeredPaths = new Set((registeredProjects.items ?? []).map(project => project.path));
   const sessionListProps = {
     snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
-    onSelectSession: selectSession, onRegisterProject: registerProject, onUnregisterProject: unregisterProject, readOnly: clientMode,
+    onSelectSession: selectSession, onProjectAction: setProjectAction, readOnly: clientMode,
   };
   return <>
     {sidebarSessionsHost && createPortal(<ProjectWorkspaceNav {...sessionListProps} />, sidebarSessionsHost)}
+    {projectAction && <ProjectDialog action={projectAction}
+      onClose={() => setProjectAction(null)}
+      onSaved={path => {
+        setProjectAction(null);
+        void refreshRegisteredProjects();
+        if (path) writeSelection(path);
+      }}
+      onRemove={unregisterProject}
+    />}
     <div className={`workspace-content ${activeView === 'sessions' ? 'sessions-view' : 'management-view'}`}>
-    {activeView !== 'sessions' && <div className="workspace-tools">
-    {activeView === 'projects' && <section className="section-block" id="projects"><div className="section-heading"><div><span className="section-kicker">BROWSE HOST FOLDERS</span><h2>Projects <span className="muted-count">{projects.items?.length ?? '—'}</span></h2></div><button className="outline-button" onClick={() => { setShowDirectoryForm(value => !value); setDirectoryError(''); }} disabled={!currentPath}><Icon name="plus" /> New folder</button></div>
-      <p className="section-description">Open folders to browse. New folder creates a directory only; Git repositories are labeled and can be selected to manage worktrees.</p>
-      <div className="path-bar"><span className="path-label">CURRENT FOLDER</span><code>{currentPath ?? 'Loading safe location…'}</code>{currentPath && <button onClick={async () => { try { const response = await fetch(`${api}/projects/root`); if (!response.ok) throw new Error(`Root location endpoint returned ${response.status}.`); const root = await response.json() as { path: string }; setCurrentPath(root.path); setSelectedProject(null); setRootError(''); } catch (failure) { setRootError(errorMessage(failure, 'Could not return to the root location.')); } }}>Home</button>}{currentPath && currentPath !== '/' && <button onClick={() => setCurrentPath(currentPath.replace(/\/[^/]+\/?$/, '') || '/')}>Parent folder</button>}{currentPath && !registeredPaths.has(currentPath) && <button onClick={() => void registerProject(currentPath)}>Add current folder</button>}</div>
-      {rootError && <p className="action-error" role="alert">{rootError}</p>}
-      {showDirectoryForm && <form className="inline-create" onSubmit={createDirectory}><label htmlFor="directory-name">Folder name</label><input id="directory-name" value={directoryName} onChange={event => setDirectoryName(event.target.value)} required maxLength={120} placeholder="e.g. my-project" disabled={directoryPending} /><button className="primary-button" disabled={directoryPending || !directoryName.trim()}>{directoryPending ? 'Creating…' : 'Create folder'}</button>{directoryError && <p className="action-error" role="alert">{directoryError}</p>}</form>}
-      {projects.items?.length ? <div className="project-grid">{projects.items.map(project => project.isGit
-        ? <ProjectCard key={project.path} project={project} selected={registeredPaths.has(project.path)} onOpen={() => { setCurrentPath(project.path); setSelectedProject(project); }} onRegister={() => void registerProject(project.path)} onSelect={() => { setSelectedProject(project); setActiveView('worktrees'); }} onTerminal={() => openTerminalForPath(project.path)} />
-        : <DirectoryCard key={project.path} directory={project} registered={registeredPaths.has(project.path)} onOpen={() => { setCurrentPath(project.path); setSelectedProject(null); }} onRegister={() => void registerProject(project.path)} />)}</div> : <div className="empty-panel"><div className="empty-graphic"><Icon name="folder" /><span>+</span></div><div><h3>{projects.items ? 'This folder is empty' : currentPath === null ? 'Finding a safe browse location' : 'Projects could not be loaded'}</h3><p>{projects.items ? 'Create a folder here or browse to an existing Git repository.' : projects.message || rootError || 'Loading the host-provided browse location…'}</p></div><button className="text-button" onClick={() => setListingVersion(value => value + 1)}>{projects.items ? 'Refresh listing' : 'Try again'} <Icon name="arrow" /></button></div>}
-      {selectedProject && <div className="selected-repo"><span>SELECTED REPOSITORY</span><strong>{selectedProject.name}</strong><code>{selectedProject.path}</code></div>}
-    </section>}
-    {activeView === 'worktrees' && <div className="worktrees-view">
-      <label className="worktree-project-picker">Repository
-        <select value={selectedProject?.path ?? ''} onChange={event => setSelectedProject(registeredProjects.items?.find(project => project.path === event.target.value && project.isGit) ?? null)}>
-          <option value="">Choose a Git repository</option>
-          {registeredProjects.items?.filter(project => project.isGit).map(project => <option key={project.path} value={project.path}>{project.name}</option>)}
-        </select>
-      </label>
-      <WorktreeSection project={selectedProject} onOpenTerminal={openTerminalForPath} onWorkspaceCreated={path => { void refreshRegisteredProjects(); writeSelection(path); }} />
-    </div>}
+    {activeView === 'projects' && <div className="workspace-tools">
+      <ProjectsPage projects={registeredProjects.items} message={registeredProjects.message} readOnly={clientMode}
+        onAction={setProjectAction} onOpenWorkspace={selectWorkspace}
+        onOpenTerminal={path => writeSelection(path, null, () => setTerminalCwd(path))}
+        onReload={refreshRegisteredProjects} />
     </div>}
     {activeView === 'sessions' && <div className="conversation-workspace">
       <div className="mobile-workspace-picker"><ProjectWorkspaceNav {...sessionListProps} /></div>

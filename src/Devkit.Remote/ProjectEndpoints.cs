@@ -14,24 +14,37 @@ internal static class ProjectEndpoints
         });
 
         api.MapGet("/projects/root", () => Results.Ok(new { path = DefaultProjectRoot() }));
-        api.MapGet("/projects", (string? path) =>
+        api.MapGet("/projects", (string? path, bool? browse) =>
         {
             var root = ResolveDirectory(path ?? DefaultProjectRoot(), allowMissing: false);
             if (root.Error is not null) return root.Error;
-            var directories = Directory.EnumerateDirectories(root.Path!)
-                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-                .Select(x => new { name = Path.GetFileName(x), path = x, isGit = IsGitRepository(x) });
-            return Results.Ok(directories);
+            try
+            {
+                var directories = Directory.GetDirectories(root.Path!)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+                if (browse == true)
+                    return Results.Ok(new
+                    {
+                        path = root.Path,
+                        parentPath = Directory.GetParent(root.Path!)?.FullName,
+                        folders = directories.Select(x => new { name = Path.GetFileName(x), path = x }),
+                    });
+                return Results.Ok(directories.Select(x => new { name = Path.GetFileName(x), path = x, isGit = IsGitRepository(x) }));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Results.Problem("Could not read this folder.", statusCode: StatusCodes.Status400BadRequest);
+            }
         });
 
         api.MapPost("/projects", (CreateProject request) =>
         {
-            if (!ValidName(request.Name)) return Results.BadRequest(new { error = "Project name must be a single safe directory name." });
+            if (!ValidName(request.Name)) return Results.BadRequest(new { error = "Folder name must be a single safe directory name." });
             var parent = ResolveDirectory(request.ParentPath, allowMissing: false);
             if (parent.Error is not null) return parent.Error;
             var destination = Path.GetFullPath(Path.Combine(parent.Path!, request.Name));
             if (!IsWithin(parent.Path!, destination)) return Results.BadRequest(new { error = "Project path is outside its parent directory." });
-            if (Directory.Exists(destination) || File.Exists(destination)) return Results.Conflict(new { error = "Project already exists." });
+            if (Directory.Exists(destination) || File.Exists(destination)) return Results.Conflict(new { error = "Folder already exists." });
             try { Directory.CreateDirectory(destination); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest); }

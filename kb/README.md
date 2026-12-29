@@ -23,6 +23,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Remote companion architecture](decisions/remote-companion-architecture.md) | Why the companion stays in Devkit and uses a separate host, browser client, and protocol. |
 | [Remote harness lifecycle](decisions/remote-harness-lifecycle.md) | Why harness services start on demand behind harness-specific providers. |
 | [Multi-host remote client](decisions/multi-host-remote-client.md) | Why a local client agent fronts the UI and routes host-scoped operations with relay-ready communication. |
+| [Remote worktree destinations](decisions/remote-worktree-destinations.md) | Why new worktrees use one host-wide base with a distinct folder per project. |
 | [Test CLI behavior through commands](decisions/test-cli-through-commands.md) | How tests exercise Devkit and when to introduce injectable dependencies. |
 
 For commands and usage, see the [Devkit README](../README.md).
