@@ -2,6 +2,8 @@
 
 A small toolkit for giving coding agents project knowledge and keeping it current. Knowledge lives in Markdown in the project repository.
 
+Devkit Remote's selected workspace includes a bounded file browser/editor for UTF-8 text files (up to 1 MiB). On Linux and macOS it uses handle-relative no-follow file operations; on Windows it uses native handle-relative NT opens and handle-based atomic rename. Other unsupported platforms return `501`. Binary, invalid-encoding, and oversized files are not editable. See the [remote companion requirements](kb/requirements/remote-companion.md) for limits and atomic-replacement tradeoffs.
+
 ## Install and refresh the devkit
 
 Clone this repository. From the clone, with Git and the .NET 10 SDK installed (or a newer SDK plus the .NET 10 runtime), run:
@@ -243,6 +245,22 @@ Search is case-insensitive, reads Markdown directly, and prints project-relative
 
 Validation checks local links from KB Markdown to files and directories in the checkout, including GitHub-style heading anchors in Markdown targets. It skips external URLs without accessing the network. Broken links are reported with their source file and line, and the command exits nonzero if validation fails.
 
+## Remote OpenCode workspace
+
+Devkit Remote is an opt-in browser workspace for an OpenCode service on the same host. The host binds to loopback by default; an optional mutual-TLS listener supports direct clients. A cross-platform local client agent manages multiple enrolled hosts and proxies sessions and terminals to the selected host. See [the remote workspace guide](src/Devkit.Remote/README.md) for setup and security limits.
+
+OpenCode child/subagent sessions remain out of workspace tabs and root session search. Their title and status are visible read-only in the selected parent conversation; direct interaction is rejected.
+
+From the repository root, build the client and start the host:
+
+```sh
+npm --prefix src/Devkit.Remote.Web ci
+npm --prefix src/Devkit.Remote.Web run build
+dotnet run --project src/Devkit.Remote
+```
+
+Run the local client agent separately with `dotnet run --project src/Devkit.Remote.Client`.
+
 ## Build and test
 
 From the repository root, with the same .NET and Git prerequisites as installation:
@@ -258,7 +276,12 @@ The CLI tests run Devkit in temporary directories with an isolated OpenCode conf
 
 - `src/Devkit.Cli/`: .NET CLI and interactive setup.
 - `src/Devkit.Launcher/`: optional global tool that forwards commands to the local clone.
+- `src/Devkit.Remote/`: Devkit Remote host and OpenCode adapter.
+- `src/Devkit.Remote.Client/`: cross-platform local client agent and multi-host proxy.
+- `src/Devkit.Remote.Web/`: React browser UI shared by host and client agent.
 - `tests/Devkit.Cli.Tests/`: xUnit tests for CLI behavior.
+- `tests/Devkit.Remote.Tests/`: focused tests for the remote host, OpenCode adapter, and terminal.
+- `tests/Devkit.Remote.Client.Tests/`: tests for host enrollment, certificate storage, and remote proxy policy.
 - `toolkit/skills/`: reusable Agent Skills.
 - `toolkit/agents/`: dedicated agent definitions.
 - `toolkit/templates/`: Markdown scaffolded by `devkit init`.

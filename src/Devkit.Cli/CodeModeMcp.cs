@@ -12,7 +12,9 @@ internal static class CodeModeMcp
 {
     internal const int DefaultTimeoutSeconds = 300;
     internal const int MaximumTimeoutSeconds = 3600;
-    private const int MaximumStatements = 50_000_000;
+    // Keep an independent statement ceiling, but leave enough headroom for the
+    // wall-clock timeout to be the limiting guard for deliberately busy scripts.
+    private const int MaximumStatements = 200_000_000;
     private const int MaximumRecursionDepth = 100;
     private const long MaximumMemoryBytes = 64 * 1024 * 1024;
     private const int MaximumCodeCharacters = 1_000_000;
@@ -163,7 +165,9 @@ internal static class CodeModeMcp
                     throw new McpException($"Code-mode scripts may call at most {MaximumToolCalls} MCP tools.");
                 if (Encoding.UTF8.GetByteCount(arguments) > MaximumJsonBytes)
                     throw new McpException($"MCP tool arguments must not exceed {MaximumJsonBytes} UTF-8 bytes.");
-                return gateway.CallToolJsonAsync(server, tool, arguments, timeout.Token).GetAwaiter().GetResult();
+                return InvokeToolCall(
+                    () => gateway.CallToolJsonAsync(server, tool, arguments, timeout.Token).GetAwaiter().GetResult(),
+                    server, tool);
             }
 
             void Log(string message)
@@ -246,11 +250,29 @@ internal static class CodeModeMcp
             {
                 throw new McpException($"Code-mode execution exceeded its {timeoutSeconds}-second timeout.");
             }
+            catch (TimeoutException)
+            {
+                // Tool-originated timeouts are wrapped by InvokeToolCall before
+                // crossing the Jint host-function boundary, so this is Jint's
+                // own wall-clock guard.
+                throw new McpException($"Code-mode execution exceeded its {timeoutSeconds}-second timeout.");
+            }
             catch (Exception error) when (error is not McpException and not OperationCanceledException)
             {
                 if (timeout.IsCancellationRequested)
                     throw new McpException($"Code-mode execution exceeded its {timeoutSeconds}-second timeout.");
                 throw new McpException($"Code-mode execution failed: {error.Message}");
+            }
+        }
+
+        internal static string InvokeToolCall(Func<string> invoke, string server, string tool)
+        {
+            try { return invoke(); }
+            catch (TimeoutException error)
+            {
+                // A tool's deadline is not the script's wall-clock deadline.
+                // Mark it before it crosses the Jint host-function boundary.
+                throw new McpException($"MCP tool '{server}:{tool}' timed out: {error.Message}");
             }
         }
     }

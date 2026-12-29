@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using static ManagedAssets;
 using static ProjectFiles;
 
@@ -53,7 +54,20 @@ internal static class McpLocalSettings
                 throw new IOException("Cannot resolve your home directory. Supply an absolute folder path.");
             path = Path.Join(home, path.AsSpan(homePrefix));
         }
-        return Path.GetFullPath(path, checkout);
+        var fullPath = Path.GetFullPath(path, checkout);
+        // macOS exposes the temporary directory through /var, while the
+        // filesystem's canonical path is /private/var. Persist one stable,
+        // canonical root so generated OfficeIMO settings and callers agree.
+        if (OperatingSystem.IsMacOS() && Directory.Exists(fullPath))
+        {
+            var resolved = realpath(fullPath, IntPtr.Zero);
+            if (resolved != IntPtr.Zero)
+            {
+                try { return Marshal.PtrToStringUTF8(resolved) ?? fullPath; }
+                finally { free(resolved); }
+            }
+        }
+        return fullPath;
     }
 
     private static int HomePrefixLength(string path)
@@ -65,6 +79,12 @@ internal static class McpLocalSettings
 
     private static string SettingsFile(string commonDirectory, string integration) =>
         FileTarget(commonDirectory, $"devkit/mcp/{integration}.json");
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath(string path, IntPtr resolvedPath);
+
+    [DllImport("libc")]
+    private static extern void free(IntPtr pointer);
 
     private sealed record Settings(string[] Paths);
 }

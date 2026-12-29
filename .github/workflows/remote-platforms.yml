@@ -1,0 +1,26 @@
+name: Remote platform validation
+
+on:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: dotnet test Devkit.slnx
+      - run: npm --prefix src/Devkit.Remote.Web ci
+      - run: npm --prefix src/Devkit.Remote.Web test
+      - run: npm --prefix src/Devkit.Remote.Web run build
+      - run: dotnet build src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=win-x64
+      - run: dotnet build src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=osx-arm64

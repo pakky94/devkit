@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 
 namespace Devkit.Cli.Tests;
 
@@ -220,7 +221,7 @@ public sealed class ProjectManagementTests
 
         restore.AssertExitCode(0);
         Assert.True(File.Exists(roots));
-        Assert.Equal(workspace.Root + "\n", File.ReadAllText(roots));
+        Assert.Equal(CanonicalPath(workspace.Root) + "\n", File.ReadAllText(roots));
     }
 
     [Fact]
@@ -289,7 +290,8 @@ public sealed class ProjectManagementTests
         Assert.Equal(["docs", "~/Downloads"], await ReadFolders(workspace));
         Assert.Equal(["mcp:officeimo"], await ReadInstalledFeatures(workspace, workspace.Root));
         var rootsFile = Path.Combine(workspace.Root, ".devkit", "officeimo", "roots");
-        Assert.StartsWith(Path.Combine(workspace.Root, "docs") + Path.PathSeparator, File.ReadAllText(rootsFile));
+        Assert.StartsWith(CanonicalPath(Path.Combine(workspace.Root, "docs")) + Path.PathSeparator,
+            File.ReadAllText(rootsFile));
         var installedConfig = File.ReadAllText(config);
 
         var preview = await workspace.Run(workspace.Root, "remove", "--mcp", "officeimo", "--dry-run");
@@ -309,6 +311,21 @@ public sealed class ProjectManagementTests
         Assert.Contains("unmanaged", removeUnmanaged.Error);
         Assert.Equal(installedConfig, File.ReadAllText(config));
     }
+
+    private static string CanonicalPath(string path)
+    {
+        if (!OperatingSystem.IsMacOS()) return Path.GetFullPath(path);
+        var resolved = realpath(path, IntPtr.Zero);
+        if (resolved == IntPtr.Zero) return Path.GetFullPath(path);
+        try { return Marshal.PtrToStringUTF8(resolved)!; }
+        finally { free(resolved); }
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath(string path, IntPtr resolvedPath);
+
+    [DllImport("libc")]
+    private static extern void free(IntPtr pointer);
 
     private static async Task<string[]> ReadInstalledFeatures(CliWorkspace workspace, string directory)
     {

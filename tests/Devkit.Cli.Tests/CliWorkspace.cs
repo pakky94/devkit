@@ -54,7 +54,15 @@ internal sealed class CliWorkspace : IDisposable
         return Process.Start(startInfo)!;
     }
 
-    public void Dispose() => workspace.Delete(recursive: true);
+    public void Dispose()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var file in workspace.EnumerateFiles("*", SearchOption.AllDirectories))
+                file.Attributes &= ~FileAttributes.ReadOnly;
+        }
+        workspace.Delete(recursive: true);
+    }
 }
 
 internal sealed record CommandResult(int ExitCode, string Output, string Error)

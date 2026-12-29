@@ -1,5 +1,9 @@
 <Solution>
   <Project Path="src/Devkit.Cli/Devkit.csproj" />
   <Project Path="src/Devkit.Launcher/Devkit.Launcher.csproj" />
+  <Project Path="src/Devkit.Remote/Devkit.Remote.csproj" />
+  <Project Path="src/Devkit.Remote.Client/Devkit.Remote.Client.csproj" />
   <Project Path="tests/Devkit.Cli.Tests/Devkit.Cli.Tests.csproj" />
+  <Project Path="tests/Devkit.Remote.Tests/Devkit.Remote.Tests.csproj" />
+  <Project Path="tests/Devkit.Remote.Client.Tests/Devkit.Remote.Client.Tests.csproj" />
 </Solution>
