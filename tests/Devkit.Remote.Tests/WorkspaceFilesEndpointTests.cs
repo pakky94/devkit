@@ -18,6 +18,7 @@ public sealed class WorkspaceFilesEndpointTests
     [Fact]
     public async Task ListsReadsAndWritesTextAndRejectsTraversalAndLargeOrBinaryFiles()
     {
+        var token = TestContext.Current.CancellationToken;
         var root = Path.Combine(Path.GetTempPath(), $"devkit-files-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var catalog = Path.Combine(Path.GetTempPath(), $"devkit-catalog-{Guid.NewGuid():N}.json");
@@ -25,68 +26,70 @@ public sealed class WorkspaceFilesEndpointTests
         using var client = Client(app);
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(root, "note.txt"), "hello");
+            await File.WriteAllTextAsync(Path.Combine(root, "note.txt"), "hello", token);
             var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead |
                 UnixFileMode.SetUser | UnixFileMode.SetGroup;
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) File.SetUnixFileMode(Path.Combine(root, "note.txt"), mode);
-            await File.WriteAllBytesAsync(Path.Combine(root, "binary.bin"), [0, 1, 2]);
-            await File.WriteAllBytesAsync(Path.Combine(root, "large.txt"), new byte[1024 * 1024 + 1]);
-            var list = await client.GetAsync($"{Base(root)}&directory=");
+            await File.WriteAllBytesAsync(Path.Combine(root, "binary.bin"), [0, 1, 2], token);
+            await File.WriteAllBytesAsync(Path.Combine(root, "large.txt"), new byte[1024 * 1024 + 1], token);
+            var list = await client.GetAsync($"{Base(root)}&directory=", token);
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{Base(root, "workspace-file")}&file=..%2Foutside.txt")).StatusCode);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync($"{Base(root, "workspace-file")}&file=binary.bin")).StatusCode);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync($"{Base(root, "workspace-file")}&file=large.txt")).StatusCode);
-            var write = await client.PutAsJsonAsync("/remote/v1/workspace-file", new { workspacePath = root, file = "note.txt", content = "updated" });
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{Base(root, "workspace-file")}&file=..%2Foutside.txt", token)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync($"{Base(root, "workspace-file")}&file=binary.bin", token)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync($"{Base(root, "workspace-file")}&file=large.txt", token)).StatusCode);
+            var write = await client.PutAsJsonAsync("/remote/v1/workspace-file", new { workspacePath = root, file = "note.txt", content = "updated" }, token);
             Assert.Equal(HttpStatusCode.NoContent, write.StatusCode);
-            Assert.Equal("updated", await File.ReadAllTextAsync(Path.Combine(root, "note.txt")));
+            Assert.Equal("updated", await File.ReadAllTextAsync(Path.Combine(root, "note.txt"), token));
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 Assert.Equal(mode, File.GetUnixFileMode(Path.Combine(root, "note.txt")));
-            var read = await client.GetAsync($"{Base(root, "workspace-file")}&file=note.txt");
-            using var json = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+            var read = await client.GetAsync($"{Base(root, "workspace-file")}&file=note.txt", token);
+            using var json = JsonDocument.Parse(await read.Content.ReadAsStringAsync(token));
             Assert.Equal("updated", json.RootElement.GetProperty("content").GetString());
             var exactLimit = await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                new { workspacePath = root, file = "note.txt", content = new string('x', 1024 * 1024) });
+                new { workspacePath = root, file = "note.txt", content = new string('x', 1024 * 1024) }, token);
             Assert.Equal(HttpStatusCode.NoContent, exactLimit.StatusCode);
             Assert.Equal(1024 * 1024, new FileInfo(Path.Combine(root, "note.txt")).Length);
             var overLimit = await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                new { workspacePath = root, file = "note.txt", content = new string('x', 1024 * 1024 + 1) });
+                new { workspacePath = root, file = "note.txt", content = new string('x', 1024 * 1024 + 1) }, token);
             Assert.Equal(HttpStatusCode.RequestEntityTooLarge, overLimit.StatusCode);
             Assert.Equal(1024 * 1024, new FileInfo(Path.Combine(root, "note.txt")).Length);
         }
-        finally { await app.StopAsync(); Directory.Delete(root, true); if (File.Exists(catalog)) File.Delete(catalog); }
+        finally { await app.StopAsync(token); Directory.Delete(root, true); if (File.Exists(catalog)) File.Delete(catalog); }
     }
 
     [Fact]
     public async Task RejectsSymlinkEscapeWhenSupported()
     {
+        var token = TestContext.Current.CancellationToken;
         var parent = Path.Combine(Path.GetTempPath(), $"devkit-files-{Guid.NewGuid():N}");
         var root = Path.Combine(parent, "root"); var outside = Path.Combine(parent, "outside");
         Directory.CreateDirectory(root); Directory.CreateDirectory(outside);
         var catalog = Path.Combine(parent, "catalog.json");
-        await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "secret");
+        await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "secret", token);
         try { Directory.CreateSymbolicLink(Path.Combine(root, "escape"), outside); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException) { Directory.Delete(parent, true); return; }
         await using var app = await StartAsync(root, catalog);
         using var client = Client(app);
         try
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{Base(root)}&directory=escape")).StatusCode);
-            Assert.NotEqual(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/remote/v1/workspace-file", new { workspacePath = root, file = "escape/secret.txt", content = "changed" })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{Base(root)}&directory=escape", token)).StatusCode);
+            Assert.NotEqual(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/remote/v1/workspace-file", new { workspacePath = root, file = "escape/secret.txt", content = "changed" }, token)).StatusCode);
         }
-        finally { await app.StopAsync(); Directory.Delete(parent, true); }
+        finally { await app.StopAsync(token); Directory.Delete(parent, true); }
     }
 
     [Fact]
     public async Task DirectorySwapRaceNeverReadsOutsideTarget()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         var parent = Path.Combine(Path.GetTempPath(), $"devkit-files-race-{Guid.NewGuid():N}");
         var root = Path.Combine(parent, "root"); var outside = Path.Combine(parent, "outside");
         var real = Path.Combine(root, "branch"); var parked = Path.Combine(root, "parked");
         Directory.CreateDirectory(real); Directory.CreateDirectory(outside);
         var catalog = Path.Combine(parent, "catalog.json");
-        await File.WriteAllTextAsync(Path.Combine(real, "secret.txt"), "inside");
-        await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "outside-secret");
+        await File.WriteAllTextAsync(Path.Combine(real, "secret.txt"), "inside", token);
+        await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "outside-secret", token);
         await using var app = await StartAsync(root, catalog);
         using var client = Client(app);
         using var stop = new CancellationTokenSource();
@@ -104,15 +107,15 @@ public sealed class WorkspaceFilesEndpointTests
                 }
                 catch (IOException) { await Task.Yield(); }
             }
-        });
+        }, token);
         try
         {
             for (var index = 0; index < 25; index++)
             {
-                var response = await client.GetAsync($"{Base(root, "workspace-file")}&file=branch%2Fsecret.txt");
+                var response = await client.GetAsync($"{Base(root, "workspace-file")}&file=branch%2Fsecret.txt", token);
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
-                    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
                     Assert.Equal("inside", body.RootElement.GetProperty("content").GetString());
                 }
                 else Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -122,7 +125,7 @@ public sealed class WorkspaceFilesEndpointTests
         {
             stop.Cancel();
             await toggle;
-            await app.StopAsync();
+            await app.StopAsync(token);
             Directory.Delete(parent, true);
         }
     }
@@ -130,15 +133,16 @@ public sealed class WorkspaceFilesEndpointTests
     [Fact]
     public async Task DirectorySwapRaceNeverWritesOutsideTarget()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         var parent = Path.Combine(Path.GetTempPath(), $"devkit-files-write-race-{Guid.NewGuid():N}");
         var root = Path.Combine(parent, "root"); var outside = Path.Combine(parent, "outside");
         var real = Path.Combine(root, "branch"); var parked = Path.Combine(root, "parked");
         Directory.CreateDirectory(real); Directory.CreateDirectory(outside);
         var catalog = Path.Combine(parent, "catalog.json");
-        await File.WriteAllTextAsync(Path.Combine(real, "secret.txt"), "inside");
+        await File.WriteAllTextAsync(Path.Combine(real, "secret.txt"), "inside", token);
         var outsideFile = Path.Combine(outside, "secret.txt");
-        await File.WriteAllTextAsync(outsideFile, "outside-secret");
+        await File.WriteAllTextAsync(outsideFile, "outside-secret", token);
         await using var app = await StartAsync(root, catalog);
         using var client = Client(app);
         using var stop = new CancellationTokenSource();
@@ -156,14 +160,14 @@ public sealed class WorkspaceFilesEndpointTests
                 }
                 catch (IOException) { await Task.Yield(); }
             }
-        });
+        }, token);
         try
         {
             for (var index = 0; index < 40; index++)
             {
                 await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                    new { workspacePath = root, file = "branch/secret.txt", content = "changed" });
-                Assert.Equal("outside-secret", await File.ReadAllTextAsync(outsideFile));
+                    new { workspacePath = root, file = "branch/secret.txt", content = "changed" }, token);
+                Assert.Equal("outside-secret", await File.ReadAllTextAsync(outsideFile, token));
                 await Task.Yield();
             }
         }
@@ -171,7 +175,7 @@ public sealed class WorkspaceFilesEndpointTests
         {
             stop.Cancel();
             await toggle;
-            await app.StopAsync();
+            await app.StopAsync(token);
             Directory.Delete(parent, true);
         }
     }
@@ -180,6 +184,7 @@ public sealed class WorkspaceFilesEndpointTests
     [SupportedOSPlatform("windows")]
     public async Task WindowsRejectsReparseEscapeAndWindowsPathSyntax()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsWindows()) return;
         var parent = Path.Combine(Path.GetTempPath(), $"devkit-files-win-{Guid.NewGuid():N}");
         var root = Path.Combine(parent, "root");
@@ -188,7 +193,7 @@ public sealed class WorkspaceFilesEndpointTests
         Directory.CreateDirectory(outside);
         var catalog = Path.Combine(parent, "catalog.json");
         var secret = Path.Combine(outside, "secret.txt");
-        await File.WriteAllTextAsync(secret, "outside-secret");
+        await File.WriteAllTextAsync(secret, "outside-secret", token);
         try { Directory.CreateSymbolicLink(Path.Combine(root, "escape"), outside); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
         {
@@ -199,22 +204,23 @@ public sealed class WorkspaceFilesEndpointTests
         using var client = Client(app);
         try
         {
-            Assert.NotEqual(HttpStatusCode.OK, (await client.GetAsync($"{Base(root, "workspace-file")}&file=escape%2Fsecret.txt")).StatusCode);
+            Assert.NotEqual(HttpStatusCode.OK, (await client.GetAsync($"{Base(root, "workspace-file")}&file=escape%2Fsecret.txt", token)).StatusCode);
             var write = await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                new { workspacePath = root, file = "escape/secret.txt", content = "changed" });
+                new { workspacePath = root, file = "escape/secret.txt", content = "changed" }, token);
             Assert.NotEqual(HttpStatusCode.NoContent, write.StatusCode);
             var stream = await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                new { workspacePath = root, file = "note.txt:payload", content = "changed" });
+                new { workspacePath = root, file = "note.txt:payload", content = "changed" }, token);
             Assert.Equal(HttpStatusCode.BadRequest, stream.StatusCode);
-            Assert.Equal("outside-secret", await File.ReadAllTextAsync(secret));
+            Assert.Equal("outside-secret", await File.ReadAllTextAsync(secret, token));
         }
-        finally { await app.StopAsync(); Directory.Delete(parent, true); }
+        finally { await app.StopAsync(token); Directory.Delete(parent, true); }
     }
 
     [Fact]
     [SupportedOSPlatform("windows")]
     public async Task WindowsDirectorySwapRaceNeverReadsOrWritesOutsideTarget()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsWindows()) return;
         var parent = Path.Combine(Path.GetTempPath(), $"devkit-files-win-race-{Guid.NewGuid():N}");
         var root = Path.Combine(parent, "root");
@@ -226,8 +232,8 @@ public sealed class WorkspaceFilesEndpointTests
         var catalog = Path.Combine(parent, "catalog.json");
         var insideFile = Path.Combine(branch, "secret.txt");
         var outsideFile = Path.Combine(outside, "secret.txt");
-        await File.WriteAllTextAsync(insideFile, "inside");
-        await File.WriteAllTextAsync(outsideFile, "outside-secret");
+        await File.WriteAllTextAsync(insideFile, "inside", token);
+        await File.WriteAllTextAsync(outsideFile, "outside-secret", token);
         await using var app = await StartAsync(root, catalog);
         using var client = Client(app);
         using var stop = new CancellationTokenSource();
@@ -245,28 +251,28 @@ public sealed class WorkspaceFilesEndpointTests
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { await Task.Yield(); }
             }
-        });
+        }, token);
         try
         {
             for (var index = 0; index < 30; index++)
             {
-                var response = await client.GetAsync($"{Base(root, "workspace-file")}&file=branch%2Fsecret.txt");
+                var response = await client.GetAsync($"{Base(root, "workspace-file")}&file=branch%2Fsecret.txt", token);
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
-                    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
                     Assert.Equal("inside", body.RootElement.GetProperty("content").GetString());
                 }
                 else Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
                 await client.PutAsJsonAsync("/remote/v1/workspace-file",
-                    new { workspacePath = root, file = "branch/secret.txt", content = "changed" });
-                Assert.Equal("outside-secret", await File.ReadAllTextAsync(outsideFile));
+                    new { workspacePath = root, file = "branch/secret.txt", content = "changed" }, token);
+                Assert.Equal("outside-secret", await File.ReadAllTextAsync(outsideFile, token));
             }
         }
         finally
         {
             stop.Cancel();
             await toggle;
-            await app.StopAsync();
+            await app.StopAsync(token);
             Directory.Delete(parent, true);
         }
     }
@@ -275,10 +281,11 @@ public sealed class WorkspaceFilesEndpointTests
     [SupportedOSPlatform("windows")]
     public async Task WindowsCanceledAtomicWriteCleansTemporaryFile()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsWindows()) return;
         var root = Path.Combine(Path.GetTempPath(), $"devkit-files-win-cancel-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "note.txt"), "original");
+        await File.WriteAllTextAsync(Path.Combine(root, "note.txt"), "original", token);
         using var parent = WindowsWorkspaceFileSystem.OpenDirectory(root, "");
         Assert.NotNull(parent);
         using var canceled = new CancellationTokenSource();
@@ -288,7 +295,7 @@ public sealed class WorkspaceFilesEndpointTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 WindowsWorkspaceFileSystem.WriteAtomicAsync(parent!, "note.txt", new byte[1024 * 1024], canceled.Token));
             Assert.Equal(["note.txt"], Directory.GetFiles(root).Select(path => Path.GetFileName(path)!).ToArray());
-            Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(root, "note.txt")));
+            Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(root, "note.txt"), token));
         }
         finally { Directory.Delete(root, true); }
     }
@@ -296,6 +303,7 @@ public sealed class WorkspaceFilesEndpointTests
     [Fact]
     public async Task ListingAndSavingFifoArePromptlyRejectedWithoutBlocking()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         var root = Path.Combine(Path.GetTempPath(), $"devkit-files-fifo-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -318,7 +326,7 @@ public sealed class WorkspaceFilesEndpointTests
         }
         finally
         {
-            await app.StopAsync();
+            await app.StopAsync(token);
             Directory.Delete(root, true);
             if (File.Exists(catalog)) File.Delete(catalog);
         }
@@ -329,11 +337,12 @@ public sealed class WorkspaceFilesEndpointTests
     [SupportedOSPlatform("macos")]
     public async Task AtomicWriteCancellationRemovesTemporaryFile()
     {
+        var token = TestContext.Current.CancellationToken;
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         var root = Path.Combine(Path.GetTempPath(), $"devkit-files-cancel-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var existing = Path.Combine(root, "note.txt");
-        await File.WriteAllTextAsync(existing, "original");
+        await File.WriteAllTextAsync(existing, "original", token);
         var fd = open(root, OperatingSystem.IsMacOS() ? 0x100000 : 0x10000, 0);
         Assert.True(fd >= 0);
         using var parent = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
@@ -345,7 +354,7 @@ public sealed class WorkspaceFilesEndpointTests
                 WorkspaceFilesEndpoints.WriteAtomicAsync(parent, "note.txt", new byte[1024 * 1024],
                     UnixFileMode.UserRead | UnixFileMode.UserWrite, canceled.Token));
             Assert.Equal(["note.txt"], Directory.GetFiles(root).Select(path => Path.GetFileName(path)!).ToArray());
-            Assert.Equal("original", await File.ReadAllTextAsync(existing));
+            Assert.Equal("original", await File.ReadAllTextAsync(existing, token));
         }
         finally { Directory.Delete(root, true); }
     }
