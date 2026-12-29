@@ -86,6 +86,146 @@ describe('session transcript history', () => {
     expect(getByRole('status', { name: 'Finished' })).toBeTruthy();
   });
 
+  it('keeps already-loaded messages when the latest page shrinks or a message exceeds the limit', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [], agents: [] })));
+    const session: SessionEntry = { id: 'ses_large_history', title: 'Session', directory: '/repo', status: 'idle' };
+    const earlier = { id: 'earlier', role: 'assistant' as const, text: 'Still visible' };
+    const imageOnly = {
+      id: 'image-only', role: 'user' as const, text: '',
+      images: [{ name: 'screenshot.png', mime: 'image/png', url: 'data:image/png;base64,AAAA' }],
+    };
+    const snapshot: SessionSnapshot = {
+      sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [earlier, imageOnly], requests: [], olderCursor: null },
+    };
+    const { getByRole, getByText, queryByRole } = render(<AgentWindow sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      ...snapshot,
+      selected: { ...snapshot.selected!, messages: [imageOnly], olderCursor: 'before-image' },
+    }));
+    expect(getByText('Still visible')).toBeTruthy();
+    expect(getByRole('img', { name: 'screenshot.png' })).toBeTruthy();
+
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({
+      ...snapshot, messagesUnavailable: 'Message exceeds the size limit.',
+      selected: { ...snapshot.selected!, messages: [] },
+    }));
+    expect(getByRole('alert').textContent).toContain('Message exceeds the size limit.');
+    expect(getByText('Still visible')).toBeTruthy();
+    expect(getByRole('textbox').hasAttribute('disabled')).toBe(false);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
+    expect(queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps only the newest 30 messages when live snapshots roll forward without history requests', () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ models: [], agents: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperties(HTMLElement.prototype, {
+      scrollHeight: { configurable: true, get: () => 1_000 },
+      clientHeight: { configurable: true, get: () => 300 },
+    });
+    const session: SessionEntry = { id: 'ses_rolling', title: 'Session', directory: '/repo', status: 'idle' };
+    const { container } = render(<AgentWindow sessionId={session.id} />);
+    for (const first of [1, 2, 3]) {
+      const messages = Array.from({ length: 30 }, (_, index) => {
+        const id = String(first + index);
+        return { id, role: 'user' as const, text: `Message ${id}` };
+      });
+      act(() => MockWebSocket.instances[0]?.sendSnapshot({
+        sessions: [session], selectionUnavailable: false,
+        selected: { session, messages, requests: [], olderCursor: `before-${first}` },
+      }));
+      expect(Array.from(container.querySelectorAll('.message-content p'), node => node.textContent))
+        .toEqual(messages.map(message => message.text));
+    }
+    expect(fetchMock.mock.calls.every(([input]) => !String(input).includes('/messages?'))).toBe(true);
+  });
+
+  it('keeps fetched history, its cursor, and the viewport during an overlapping live roll', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const message = (id: number) => ({ id: String(id), role: 'user' as const, text: `Message ${id}` });
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const cursor = new URL(String(input), location.href).searchParams.get('cursor');
+      if (!cursor) return Response.json({ models: [], agents: [] });
+      requested.push(cursor);
+      return Response.json(cursor === 'before-1'
+        ? { messages: [-2, -1, 0].map(message), olderCursor: 'before-minus-2' }
+        : { messages: [message(-3)], olderCursor: null });
+    }));
+    Object.defineProperties(HTMLElement.prototype, {
+      scrollHeight: { configurable: true, get(this: HTMLElement) { return this.querySelectorAll('article.message').length * 80; } },
+      clientHeight: { configurable: true, get: () => 300 },
+    });
+    const session: SessionEntry = { id: 'ses_reading_history', title: 'Session', directory: '/repo', status: 'idle' };
+    const { container, findByText } = render(<AgentWindow sessionId={session.id} />);
+    function showPage(first: number) {
+      act(() => MockWebSocket.instances[0]?.sendSnapshot({
+        sessions: [session], selectionUnavailable: false,
+        selected: {
+          session, requests: [], olderCursor: `before-${first}`,
+          messages: Array.from({ length: 30 }, (_, index) => message(first + index)),
+        },
+      }));
+    }
+
+    showPage(1);
+    const body = container.querySelector('.conversation-body')!;
+    body.scrollTop = 0;
+    fireEvent.scroll(body);
+    await findByText('Message -2');
+    body.scrollTop = 90;
+    fireEvent.scroll(body);
+    const renderedMessages = () => Array.from(body.querySelectorAll('.message-content p'), node => node.textContent);
+
+    showPage(2);
+    expect(renderedMessages().slice(0, 5)).toEqual(['Message -2', 'Message -1', 'Message 0', 'Message 1', 'Message 2']);
+    expect(renderedMessages().at(-1)).toBe('Message 31');
+    expect(body.scrollTop).toBe(90);
+
+    body.scrollTop = 0;
+    fireEvent.scroll(body);
+    await findByText('Message -3');
+    expect(requested).toEqual(['before-1', 'before-minus-2']);
+
+    body.scrollTop = body.scrollHeight - body.clientHeight;
+    fireEvent.scroll(body);
+    expect(renderedMessages()).toEqual(Array.from({ length: 30 }, (_, index) => `Message ${index + 2}`));
+  });
+
+  it('paginates from the new boundary when the live page is disjoint', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const cursor = new URL(String(input), location.href).searchParams.get('cursor');
+      if (!cursor) return Response.json({ models: [], agents: [] });
+      requested.push(cursor);
+      return Response.json({
+        messages: [{ id: cursor, role: 'assistant', text: `History for ${cursor}` }],
+        olderCursor: null,
+      });
+    }));
+    const session: SessionEntry = { id: 'ses_disjoint_history', title: 'Session', directory: '/repo', status: 'idle' };
+    const { container, findByText, queryByText } = render(<AgentWindow sessionId={session.id} />);
+    function showPage(ids: string[], olderCursor: string) {
+      act(() => MockWebSocket.instances[0]?.sendSnapshot({
+        sessions: [session], selectionUnavailable: false,
+        selected: { session, messages: ids.map(id => ({ id, role: 'user', text: id })), requests: [], olderCursor },
+      }));
+      fireEvent.scroll(container.querySelector('.conversation-body')!);
+    }
+
+    showPage(['first', 'second'], 'before-original');
+    await findByText('History for before-original');
+    showPage(['third', 'newest'], 'before-newest');
+    await findByText('History for before-newest');
+    expect(queryByText('History for before-original')).toBeNull();
+    expect(requested).toEqual(['before-original', 'before-newest']);
+  });
+
   it('keeps the transcript and draft but pauses actions until a fresh snapshot', async () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({

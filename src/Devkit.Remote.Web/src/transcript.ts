@@ -33,7 +33,7 @@ export function mergeTranscriptMessages(
 export function buildTranscriptBlocks(messages: ChatMessage[]): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
   for (const message of messages) {
-    if (message.text) blocks.push({ kind: 'message', message: { ...message, tools: undefined } });
+    if (message.text || message.images?.length) blocks.push({ kind: 'message', message: { ...message, tools: undefined } });
     for (const tool of message.tools ?? []) {
       const current = blocks.at(-1);
       const entry = { key: `${message.id}:${tool.id}`, tool };

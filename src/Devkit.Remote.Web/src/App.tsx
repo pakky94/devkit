@@ -6,11 +6,11 @@ import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
 import type { FileBrowserHandle } from './WorkspaceFileBrowser';
 import { DirectoryCard, ProjectCard, WorktreeSection } from './ProjectCards';
-import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry, WorkspaceLayout } from './types';
+import type { ConnectionState, ProjectEntry, ProjectTreeItem, SessionEntry } from './types';
 import { errorMessage } from './api';
 import { PairClientDialog } from './PairClientDialog';
 import { ClientHostsPage } from './ClientHostsPage';
-import { removeImplicitSessionWindows } from './workspaceLayout';
+import { useWorkspaceLayout } from './useWorkspaceLayout';
 
 type View = 'projects' | 'worktrees' | 'sessions';
 
@@ -87,9 +87,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
   const [connection, setConnection] = useState<ConnectionState>({ snapshot: null, message: 'Connecting to sessions…' });
   const [projects, setProjects] = useState<{ items: ProjectEntry[] | null; message: string }>({ items: null, message: 'Checking project availability…' });
   const [registeredProjects, setRegisteredProjects] = useState<{ items: ProjectTreeItem[] | null; message: string }>({ items: null, message: 'Loading projects…' });
-  const [layout, setLayout] = useState<WorkspaceLayout | null>(null);
-  const [loadedLayoutPath, setLoadedLayoutPath] = useState<string | null>(null);
-  const [layoutError, setLayoutError] = useState('');
+  const { layout, layoutError, saveError, setLayout, retrySave } = useWorkspaceLayout(workspacePath);
   const [currentPath, setCurrentPath] = useState<string | null>(null);
   const [listingVersion, setListingVersion] = useState(0);
   const [rootError, setRootError] = useState('');
@@ -111,37 +109,6 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     }
   }
   useEffect(() => { void refreshRegisteredProjects(); }, []);
-  useEffect(() => {
-    let active = true;
-    setLayout(null);
-    setLoadedLayoutPath(null);
-    setLayoutError('');
-    if (!workspacePath) return () => { active = false; };
-    const url = new URL(`${api}/workspace-layout`, location.href);
-    url.searchParams.set('workspacePath', workspacePath);
-    fetch(url).then(async response => {
-      if (!response.ok) {
-        const detail = await response.json().catch(() => ({}));
-        throw new Error(detail.error || `Workspace layout endpoint returned ${response.status}.`);
-      }
-      const saved = removeImplicitSessionWindows(await response.json() as WorkspaceLayout);
-      if (active) { setLayout(saved); setLoadedLayoutPath(workspacePath); }
-    }).catch(error => {
-      if (active) { setLayout(null); setLayoutError(errorMessage(error, 'Could not load this workspace layout.')); setLoadedLayoutPath(workspacePath); }
-    });
-    return () => { active = false; };
-  }, [workspacePath]);
-  useEffect(() => {
-    if (!layout || loadedLayoutPath !== workspacePath || !workspacePath) return;
-    const timer = setTimeout(() => {
-      void fetch(`${api}/workspace-layout`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspacePath, ...layout }),
-      });
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [layout, loadedLayoutPath, workspacePath]);
   useEffect(() => {
     let active = true;
     fetch(`${api}/projects/root`).then(async response => {
@@ -328,15 +295,22 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     </div>}
     {activeView === 'sessions' && <div className="conversation-workspace">
       <div className="mobile-workspace-picker"><ProjectWorkspaceNav {...sessionListProps} /></div>
+      {saveError && <p className="action-error" role="alert">{saveError} <button type="button" className="outline-button" onClick={retrySave}>Retry save</button></p>}
       <WorkspaceWindows
         connection={connection}
         sessions={snapshot?.sessions ?? []}
         workspacePath={workspacePath}
-        layout={loadedLayoutPath === workspacePath ? layout : null}
+        layout={layout}
         layoutError={layoutError}
         setLayout={setLayout}
         selectedSessionId={sessionId}
-        onOpenSession={id => { setSessionId(id); const url = new URL(location.href); if (workspacePath) url.searchParams.set('workspace', workspacePath); url.searchParams.set('session', id); history.replaceState(null, '', url); }}
+        onOpenSession={id => {
+          if (workspaceFromUrl() !== workspacePath) return;
+          setSessionId(id);
+          const url = new URL(location.href);
+          url.searchParams.set('session', id);
+          history.replaceState(null, '', url);
+        }}
         terminalCwd={terminalCwd}
         onClearTerminal={setTerminalCwd}
         onCreateSession={createWorkspaceSession}

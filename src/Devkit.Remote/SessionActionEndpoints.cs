@@ -7,7 +7,7 @@ namespace Devkit.Remote;
 public static class SessionActionEndpoints
 {
     private const string OlderMessagesEndpoint = "SessionOlderMessages";
-    private const int MaxPromptRequestBytes = 8 * 1024 * 1024;
+    internal const int MaxPromptRequestBytes = 8 * 1024 * 1024;
 
     public static void MapSessionActionEndpoints(this WebApplication app)
     {
@@ -148,6 +148,10 @@ public static class SessionActionEndpoints
                 return page is null
                     ? Results.NotFound(new { error = "Session not found." })
                     : Results.Ok(page);
+            }
+            catch (OpenCodeAdapter.MessagePageTooLargeException error)
+            {
+                return Results.Problem(error.Message, statusCode: StatusCodes.Status502BadGateway);
             }
             catch (HttpRequestException)
             {

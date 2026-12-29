@@ -86,7 +86,7 @@ builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
 {
     client.BaseAddress = openCodeUrl;
     client.Timeout = TimeSpan.FromSeconds(5);
-    client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+    client.MaxResponseContentBufferSize = OpenCodeAdapter.ResponseBufferSize;
     if (!string.IsNullOrEmpty(openCodePassword))
     {
         var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"opencode:{openCodePassword}"));

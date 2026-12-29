@@ -145,6 +145,7 @@ export interface SessionSnapshot {
   selectionUnavailable: boolean;
   children?: SessionEntry[];
   childrenUnavailable?: boolean;
+  messagesUnavailable?: string;
 }
 
 export interface ConnectionState {

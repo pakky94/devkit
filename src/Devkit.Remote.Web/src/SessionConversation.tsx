@@ -3,7 +3,7 @@ import { api, errorMessage } from './api';
 import { Icon } from './components/Icon';
 import { SessionComposer } from './SessionComposer';
 import { MarkdownContent } from './MarkdownContent';
-import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, ToolInvocation } from './types';
+import type { ChatMessage, FormValue, InputRequest, QuestionField as QuestionFieldModel, SessionDetails, SessionEntry, SessionMessagePage, SessionSnapshot, ToolInvocation } from './types';
 import { buildTranscriptBlocks, mergeTranscriptMessages, prependDistinctMessages } from './transcript';
 
 const LATEST_MESSAGE_SCROLL_TOLERANCE = 8;
@@ -14,6 +14,7 @@ export function AgentWindow({ session, sessionId, error, children = [], children
   const [subagents, setSubagents] = useState<SessionEntry[]>(children);
   const [subagentsUnavailable, setSubagentsUnavailable] = useState(childrenUnavailable);
   const [detailError, setDetailError] = useState('');
+  const [messagesUnavailable, setMessagesUnavailable] = useState('');
   const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -23,20 +24,32 @@ export function AgentWindow({ session, sessionId, error, children = [], children
   const shouldFollowBottom = useRef(true);
   const historyInitialized = useRef(false);
   const historyHasLoadedOlder = useRef(false);
+  const retainedRolledHistory = useRef(false);
+  const historyGeneration = useRef(0);
+  const livePage = useRef<SessionDetails | null>(null);
+  const shrinkBaseline = useRef<SessionDetails | null>(null);
   const loadingOlder = useRef(false);
   const scrollAnchor = useRef<{ height: number; top: number } | null>(null);
 
-  useEffect(() => {
+  function resetOlderHistory() {
+    historyGeneration.current++;
     setOlderMessages([]);
     setHistoryCursor(null);
     setHistoryLoading(false);
     setHistoryError('');
     historyInitialized.current = false;
     historyHasLoadedOlder.current = false;
+    retainedRolledHistory.current = false;
     loadingOlder.current = false;
+    scrollAnchor.current = null;
+  }
+
+  useEffect(() => {
+    resetOlderHistory();
+    livePage.current = null;
+    shrinkBaseline.current = null;
     initialScrollSession.current = null;
     shouldFollowBottom.current = true;
-    scrollAnchor.current = null;
   }, [sessionId]);
 
   useEffect(() => {
@@ -54,17 +67,59 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       socket.onmessage = ({ data }) => {
         if (!active) return;
         try {
-          const frame = JSON.parse(data) as { type: string; snapshot?: { selected?: SessionDetails | null; selectionUnavailable?: boolean; children?: SessionEntry[]; childrenUnavailable?: boolean }; message?: string };
+          const frame = JSON.parse(data) as { type: string; snapshot?: SessionSnapshot; message?: string };
           if (frame.type === 'snapshot') {
             const selected = frame.snapshot?.selected ?? null;
             setSubagents(frame.snapshot?.children ?? []);
             setSubagentsUnavailable(frame.snapshot?.childrenUnavailable ?? false);
-            setDetail(selected);
-            if (!historyInitialized.current) {
-              setHistoryCursor(selected?.olderCursor ?? null);
-              historyInitialized.current = true;
-            } else if (!historyHasLoadedOlder.current) {
-              setHistoryCursor(selected?.olderCursor ?? null);
+            const unavailable = frame.snapshot?.messagesUnavailable ?? '';
+            setMessagesUnavailable(unavailable);
+            const previous = livePage.current;
+            let next = selected;
+            if (selected && previous?.session.id === selected.session.id) {
+              const incoming = selected.messages;
+              if (unavailable || (!incoming.length && selected.olderCursor)) {
+                next = { ...selected, messages: previous.messages, olderCursor: previous.olderCursor };
+              } else {
+                // A strict suffix is a page shrink. Keep its missing prefix from one original page,
+                // never from a chain of merged pages or across a normal rolling window.
+                const baseline = shrinkBaseline.current ?? previous;
+                const dropped = baseline.messages.length - incoming.length;
+                if (incoming.length && dropped > 0 &&
+                    incoming.every((message, index) => message.id === baseline.messages[dropped + index]?.id)) {
+                  shrinkBaseline.current = baseline;
+                  next = { ...selected, messages: [...baseline.messages.slice(0, dropped), ...incoming], olderCursor: baseline.olderCursor };
+                } else {
+                  shrinkBaseline.current = null;
+                }
+
+                if (next && next.olderCursor !== previous.olderCursor &&
+                    !next.messages.some(message => message.id === previous.messages[0]?.id)) {
+                  const messages = next.messages;
+                  const first = messages[0]?.id;
+                  const evicted = previous.messages.findIndex(message => message.id === first);
+                  const rolled = evicted > 0 && previous.messages.slice(evicted)
+                    .every((message, index) => message.id === messages[index]?.id);
+                  if (rolled && historyHasLoadedOlder.current && !shouldFollowBottom.current) {
+                    // Keep the ranges contiguous without changing the oldest loaded cursor or moving the reader.
+                    const prefix = previous.messages.slice(0, evicted);
+                    setOlderMessages(current => mergeTranscriptMessages(current, prefix));
+                    retainedRolledHistory.current = true;
+                  } else {
+                    resetOlderHistory();
+                  }
+                }
+              }
+            } else {
+              shrinkBaseline.current = null;
+            }
+            livePage.current = next;
+            setDetail(next);
+            if (!unavailable) {
+              if (!historyInitialized.current || !historyHasLoadedOlder.current) {
+                setHistoryCursor(next?.olderCursor ?? null);
+                historyInitialized.current = true;
+              }
             }
             setDetailError(selected ? '' : 'This session is unavailable.');
           } else {
@@ -87,6 +142,7 @@ export function AgentWindow({ session, sessionId, error, children = [], children
 
   async function loadOlderMessages(preserveScroll = true) {
     if (!sessionId || !historyCursor || loadingOlder.current) return;
+    const generation = historyGeneration.current;
     loadingOlder.current = true;
     setHistoryLoading(true);
     setHistoryError('');
@@ -95,17 +151,23 @@ export function AgentWindow({ session, sessionId, error, children = [], children
       url.searchParams.set('cursor', historyCursor);
       const response = await fetch(url);
       const page = await response.json() as SessionMessagePage;
-      if (!response.ok) throw new Error((page as unknown as { error?: string }).error || `Could not load older messages (${response.status}).`);
+      if (generation !== historyGeneration.current) return;
+      if (!response.ok) {
+        const problem = page as unknown as { error?: string; detail?: string };
+        throw new Error(problem.error || problem.detail || `Could not load older messages (${response.status}).`);
+      }
       const body = bodyRef.current;
       if (preserveScroll && body) scrollAnchor.current = { height: body.scrollHeight, top: body.scrollTop };
       historyHasLoadedOlder.current = true;
       setOlderMessages(current => prependDistinctMessages(current, page.messages));
       setHistoryCursor(page.olderCursor === historyCursor && page.messages.length === 0 ? null : page.olderCursor);
     } catch (failure) {
-      setHistoryError(errorMessage(failure, 'Could not load older messages.'));
+      if (generation === historyGeneration.current) setHistoryError(errorMessage(failure, 'Could not load older messages.'));
     } finally {
-      loadingOlder.current = false;
-      setHistoryLoading(false);
+      if (generation === historyGeneration.current) {
+        loadingOlder.current = false;
+        setHistoryLoading(false);
+      }
     }
   }
 
@@ -144,10 +206,16 @@ export function AgentWindow({ session, sessionId, error, children = [], children
     <div className="conversation-body" ref={bodyRef} onScroll={event => {
       const body = event.currentTarget;
       shouldFollowBottom.current = body.scrollHeight - body.clientHeight - body.scrollTop <= LATEST_MESSAGE_SCROLL_TOLERANCE;
+      if (shouldFollowBottom.current && retainedRolledHistory.current) {
+        resetOlderHistory();
+        setHistoryCursor(livePage.current?.olderCursor ?? null);
+        return;
+      }
       if (initialScrollSession.current === sessionId && body.scrollTop < 70) {
         void loadOlderMessages();
       }
     }}>
+      {messagesUnavailable && <div className="history-loader" role="alert">{messagesUnavailable}</div>}
       {(historyLoading || historyError) && <div className="history-loader">{historyLoading && <span role="status">Loading older messages…</span>}{historyError && <span role="alert">{historyError}</span>}</div>}
       {detail.requests?.map(request => readOnly
         ? <section className="action-request read-only-request" key={request.id}><span className="action-kind">{request.kind}</span><h3>{request.title}</h3><p>This request can only be answered from the parent session.</p></section>

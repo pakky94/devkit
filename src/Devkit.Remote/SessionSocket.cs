@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.WebSockets;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Devkit.Remote;
 
 internal static class SessionSocket
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // WebSocket frames are parsed as JSON, never embedded in HTML. Avoid escaping base64 '+' bytes.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
     private const string Protocol = "devkit.remote.v1";
 

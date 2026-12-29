@@ -20,6 +20,8 @@ From a selected registered workspace, **New session** creates an OpenCode V2 ses
 
 The host persists each workspace's open tab references, tab order, active tab, and split-pane layout across browser restarts and serves the same saved layout to another browser on that host. Persisted terminal tabs reattach when their shell still exists; terminal processes do not survive a host restart.
 
+Switching workspaces does not discard tab and pane edits awaiting a host save. Rapid edits to the same layout are saved together. Restoring a layout does not write it back. If a save fails, the browser keeps the edited layout and offers a retry. See the [layout persistence tests](../../src/Devkit.Remote.Web/tests/useWorkspaceLayout.test.tsx).
+
 The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Tabs can be reordered within a pane or dragged between split panes; the saved tab order and pane assignment persist with the workspace layout. Split and pane-resize controls live with the workspace tabs.
 
 **Scenario:** Given a registered repository with a main checkout and two linked worktrees, when the operator opens the project, all three workspaces appear under it. Existing sessions do not automatically become tabs. When the operator searches and resumes a session from one worktree, it appears only in that workspace; a session outside registered projects remains in **Unassigned**. When the operator reopens Devkit Remote, that workspace restores its explicitly opened session/terminal tabs and pane layout.
@@ -39,6 +41,8 @@ Assistant tool calls are shown inline in collapsed-by-default details with their
 **Scenario:** Given the operator is at the latest message, when a new message arrives, the transcript follows it. Given the operator has scrolled into earlier history, when a new message arrives, their scroll position stays put. See the [transcript behavior tests](../../src/Devkit.Remote.Web/tests/sessionConversation.test.tsx) for verification.
 
 The prompt request has an 8 MiB limit, including the JSON and encoded attachments. If it exceeds that limit, the composer keeps the draft and asks the operator to remove or resize attachments.
+
+The transcript can use smaller pages for attachment-heavy history. Older pages start from the previous page's boundary even when the page size changes. If a single OpenCode message exceeds the transcript limit, the browser reports it and keeps live session controls available. See the [session history tests](../../tests/Devkit.Remote.Tests/RemoteSessionHistoryTests.cs).
 
 When run as the user who owns the managed OpenCode service, the companion starts that service if it is stopped, then discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
 

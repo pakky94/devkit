@@ -6,6 +6,10 @@ namespace Devkit.Remote;
 internal sealed class OpenCodeAdapter(HttpClient http)
 {
     private const int MessagePageSize = 30;
+    internal const int ResponseBufferSize = 8 * 1024 * 1024;
+    // A single prompt near the request limit can grow slightly when OpenCode wraps it as a message.
+    private const int SingleMessageBufferSize = SessionActionEndpoints.MaxPromptRequestBytes + 1024 * 1024;
+    internal const string OversizedMessageError = "An OpenCode message exceeds Devkit Remote's transcript size limit.";
 
     internal async Task<HttpResponseMessage> SendActionAsync(string sessionId, string suffix, HttpMethod method, object? body, CancellationToken cancellationToken)
     {
@@ -30,7 +34,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         var selected = await selectedTask;
         return new SessionSnapshot(recent, selected is null ? null : new SessionDetails(
             MapSession(selected.Session, active), selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null,
-            selected?.Children ?? [], selected?.ChildrenUnavailable ?? false);
+            selected?.Children ?? [], selected?.ChildrenUnavailable ?? false, selected?.MessagesUnavailable);
     }
 
     private async Task<NativeDetails?> ReadSelectedAsync(string id, CancellationToken cancellationToken)
@@ -41,7 +45,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             var session = await ReadDataAsync<NativeSession>(path, cancellationToken);
             if (!IsValidSession(session))
                 throw new JsonException("OpenCode returned an invalid session.");
-            var messages = ReadMessagePageAsync(path, null, cancellationToken);
+            var messages = ReadLatestMessagesAsync(path, cancellationToken);
             var permissions = ReadDataAsync<NativePermission[]>(path + "/permission", cancellationToken);
             var forms = ReadDataAsync<NativeForm[]>(path + "/form", cancellationToken);
             await Task.WhenAll(messages, permissions, forms);
@@ -56,14 +60,15 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 .Select(permission => new InputRequest(permission.Id, "permission", permission.Message ?? permission.Action, permission.Resources))
                 .Concat((await forms).Select(MapForm))
                 .ToArray();
-            var page = await messages;
+            var (page, messagesUnavailable) = await messages;
             return new NativeDetails(
                 session,
-                (page.Data ?? []).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(),
+                (page?.Data ?? []).AsEnumerable().Reverse().Select(MapMessage).OfType<ChatMessage>().ToArray(),
                 requests,
-                page.Cursor?.Next,
+                page?.Cursor?.Next,
                 children,
-                childrenUnavailable);
+                childrenUnavailable,
+                messagesUnavailable);
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -234,17 +239,43 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         }
     }
 
+    private async Task<(NativeMessagesResponse? Page, string? Error)> ReadLatestMessagesAsync(
+        string path, CancellationToken cancellationToken)
+    {
+        try { return (await ReadMessagePageAsync(path, null, cancellationToken), null); }
+        catch (MessagePageTooLargeException) { return (null, OversizedMessageError); }
+    }
+
     private async Task<NativeMessagesResponse> ReadMessagePageAsync(
         string path, string? cursor, CancellationToken cancellationToken)
     {
-        var query = cursor is null
-            ? $"?limit={MessagePageSize}&order=desc"
-            : $"?limit={MessagePageSize}&cursor={Uri.EscapeDataString(cursor)}";
-        using var response = await http.GetAsync(path + "/message" + query, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<NativeMessagesResponse>(cancellationToken)
-            ?? throw new JsonException("OpenCode did not return session messages.");
+        // ResponseHeadersRead bypasses HttpClient's body limit and timeout, so enforce both explicitly.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(http.Timeout);
+        var token = deadline.Token;
+        var pageStart = cursor is null ? "&order=desc" : $"&cursor={Uri.EscapeDataString(cursor)}";
+        for (var limit = MessagePageSize; ; limit /= 2)
+        {
+            using var response = await http.GetAsync($"{path}/message?limit={limit}{pageStart}", HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            var maxBytes = limit == 1 ? SingleMessageBufferSize : ResponseBufferSize;
+            try
+            {
+                await response.Content.LoadIntoBufferAsync(maxBytes, token);
+            }
+            catch (HttpRequestException error) when (error.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+            {
+                if (limit == 1) throw new MessagePageTooLargeException(error);
+                // V2 cursors identify a boundary and direction independently of the requested limit.
+                continue;
+            }
+            return await response.Content.ReadFromJsonAsync<NativeMessagesResponse>(token)
+                ?? throw new JsonException("OpenCode did not return session messages.");
+        }
     }
+
+    internal sealed class MessagePageTooLargeException(HttpRequestException innerException)
+        : HttpRequestException(OversizedMessageError, innerException);
 
     private async Task<T> ReadDataAsync<T>(string path, CancellationToken cancellationToken)
     {
@@ -372,7 +403,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);
     private sealed record NativeFormField(string Key, string Type, string? Title, string? Description, bool? Required, bool? Custom, NativeFormOption[]? Options, bool? Hidden, JsonElement? When);
     private sealed record NativeFormOption(string Value, string Label, string? Description);
-    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor, SessionEntry[] Children, bool ChildrenUnavailable);
+    private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor, SessionEntry[] Children, bool ChildrenUnavailable, string? MessagesUnavailable);
 }
 
 internal sealed record SessionEntry(
@@ -398,4 +429,4 @@ internal sealed record QuestionOption(string Value, string Label, string? Descri
 internal sealed record SessionDetails(SessionEntry Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor);
 internal sealed record SessionMessagePage(ChatMessage[] Messages, string? OlderCursor);
 internal sealed record WorkspaceSessionPage(SessionEntry[] Sessions, string? NextCursor);
-internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable, SessionEntry[] Children, bool ChildrenUnavailable);
+internal sealed record SessionSnapshot(SessionEntry[] Sessions, SessionDetails? Selected, bool SelectionUnavailable, SessionEntry[] Children, bool ChildrenUnavailable, string? MessagesUnavailable = null);
