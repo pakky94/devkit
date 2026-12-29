@@ -21,9 +21,11 @@ internal static class OpenCodeConnection
         if (status == "stopped")
         {
             await StartServiceAsync();
-            status = await ReadServiceAsync("status");
-            if (status == "stopped")
-                throw new InvalidOperationException("Devkit Remote started the OpenCode service, but it is still stopped. Check `opencode service status`.");
+            status = await WaitForServiceAsync();
+        }
+        else if (!IsServiceOrigin(status))
+        {
+            status = await WaitForServiceAsync();
         }
 
         var origin = LoopbackOrigin(status, "Devkit Remote could not find a loopback OpenCode service. Check `opencode service status`.");
@@ -33,6 +35,25 @@ internal static class OpenCodeConnection
 
         return (origin, password);
     }
+
+    private static async Task<string> WaitForServiceAsync()
+    {
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            var status = await ReadServiceAsync("status");
+            if (IsServiceOrigin(status))
+                return status;
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
+        }
+
+        throw new InvalidOperationException("Devkit Remote started the OpenCode service, but it did not become ready. Check `opencode service status`.");
+    }
+
+    private static bool IsServiceOrigin(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var origin) && origin.IsLoopback &&
+        origin.Scheme is "http" or "https" && origin.PathAndQuery == "/" &&
+        origin.UserInfo.Length == 0 && origin.Fragment.Length == 0;
 
     private static async Task StartServiceAsync()
     {

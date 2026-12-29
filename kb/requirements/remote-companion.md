@@ -44,7 +44,9 @@ The prompt request has an 8 MiB limit, including the JSON and encoded attachment
 
 The transcript can use smaller pages for attachment-heavy history. Older pages start from the previous page's boundary even when the page size changes. If a single OpenCode message exceeds the transcript limit, the browser reports it and keeps live session controls available. See the [session history tests](../../tests/Devkit.Remote.Tests/RemoteSessionHistoryTests.cs).
 
-When run as the user who owns the managed OpenCode service, the companion starts that service if it is stopped, then discovers its local address and authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
+The companion does not start or discover a harness service just because its host starts. On the first operation that needs OpenCode (including loading a session's model and agent choices or creating a session), it connects to the configured OpenCode service or discovers the managed service. When run as the user who owns the managed service, it starts that service if stopped, waits for it to become ready, then authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
+
+Each session is owned by the harness that created it; Devkit Remote uses that harness for the session's transcript, controls, model list, and agent list. Creating a new session uses the selected harness. While OpenCode is the only supported harness, it is the default.
 
 ## Recover after losing the connection
 

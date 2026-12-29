@@ -1,8 +1,6 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using Devkit.Remote;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
@@ -55,18 +53,6 @@ if (string.IsNullOrWhiteSpace(statePath))
         localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
     statePath = Path.Combine(localData, "DevkitRemote", "workspace-state.json");
 }
-Uri openCodeUrl;
-string? openCodePassword;
-try
-{
-    (openCodeUrl, openCodePassword) = await OpenCodeConnection.ResolveAsync(builder.Configuration);
-}
-catch (InvalidOperationException error)
-{
-    Console.Error.WriteLine(error.Message);
-    return 1;
-}
-
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 64 * 1024;
@@ -82,17 +68,14 @@ builder.WebHost.ConfigureKestrel(options =>
         }));
     }
 });
+builder.Services.AddTransient<OpenCodeConnectionHandler>();
 builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
 {
-    client.BaseAddress = openCodeUrl;
+    client.BaseAddress = new Uri("http://devkit.remote/");
     client.Timeout = TimeSpan.FromSeconds(5);
     client.MaxResponseContentBufferSize = OpenCodeAdapter.ResponseBufferSize;
-    if (!string.IsNullOrEmpty(openCodePassword))
-    {
-        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"opencode:{openCodePassword}"));
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
-    }
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+}).AddHttpMessageHandler<OpenCodeConnectionHandler>()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
 builder.Services.AddSingleton(new WorkspaceCatalog(statePath));
 builder.Services.AddSingleton<PairingCodeRegistry>();

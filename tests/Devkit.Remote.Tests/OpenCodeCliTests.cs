@@ -1,10 +1,32 @@
 using Devkit.Remote;
 using System.Diagnostics;
+using System.Net;
 
 namespace Devkit.Remote.Tests;
 
 public sealed class OpenCodeCliTests
 {
+    [Fact]
+    public async Task Connection_is_resolved_only_when_the_first_harness_request_is_sent()
+    {
+        var resolved = 0;
+        using var handler = new OpenCodeConnectionHandler(() =>
+        {
+            resolved++;
+            return Task.FromResult((new Uri("http://127.0.0.1:49374/"), (string?)"secret"));
+        })
+        {
+            InnerHandler = new CaptureRequestHandler()
+        };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://devkit.remote/") };
+
+        Assert.Equal(0, resolved);
+        using var response = await client.GetAsync("/api/model", TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, resolved);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(false, "opencode", null)]
     [InlineData(true, "opencode.exe", null)]
@@ -109,5 +131,15 @@ public sealed class OpenCodeCliTests
         var elapsed = Stopwatch.StartNew();
         await Assert.ThrowsAsync<TimeoutException>(() => OpenCodeCli.RunAsync(start, TimeSpan.FromMilliseconds(150)));
         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5), $"Timed-out process took {elapsed.Elapsed} to clean up.");
+    }
+}
+
+internal sealed class CaptureRequestHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Assert.Equal(new Uri("http://127.0.0.1:49374/api/model"), request.RequestUri);
+        Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
     }
 }
