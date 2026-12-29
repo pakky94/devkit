@@ -328,6 +328,10 @@ a { color: inherit; text-decoration: none; }
 .workspace-tool-code.wrap-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace-file-markdown { font-family: inherit; }
 .workspace-file-markdown .markdown-body { max-width: 860px; margin: 0 auto; padding: 0 12px 24px; }
+.workspace-code-editor-scroll { min-height: 0; flex: 1; overflow: auto; background: #fcfdfc; color: #2f3c32; }
+.workspace-code-editor { width: 100%; min-height: 100%; }
+.workspace-code-editor-highlight { min-height: 100%; background: transparent !important; color: inherit !important; }
+.workspace-code-editor-input { background: transparent !important; color: transparent !important; -webkit-text-fill-color: transparent; caret-color: #2f3c32; }
 textarea.workspace-tool-code { width: 100%; resize: none; tab-size: 4; }
 .workspace-diff-code .diff-added { background: #e3f4e7; color: #215e36; }
 .workspace-diff-code .diff-removed { background: #fae7e6; color: #8c3235; }

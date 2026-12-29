@@ -103,6 +103,33 @@ describe('workspace file browser', () => {
     expect((await screen.findByLabelText('File contents') as HTMLTextAreaElement).value).toBe('# Hello\n\nA **preview**.');
   });
 
+  it('offers syntax highlighting for supported source files and can return to editing', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'main.ts', isDirectory: false, readable: true }] });
+      return Response.json({ content: 'const answer: number = 42;' });
+    });
+    render(<WorkspaceFileBrowser workspacePath="/repo" />);
+    fireEvent.click(await screen.findByText('main.ts'));
+    const editor = await screen.findByLabelText('File contents') as HTMLTextAreaElement;
+    await waitFor(() => expect(document.querySelector('.hljs-keyword')?.textContent).toBe('const'));
+    fireEvent.change(editor, { target: { value: 'const changed: number = 17;' } });
+    await waitFor(() => expect(document.querySelector('.hljs-keyword')?.textContent).toBe('const'));
+    expect(editor.value).toBe('const changed: number = 17;');
+  });
+
+  it('opens C# files in the syntax-highlighted editor', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('workspace-files')) return Response.json({ entries: [{ name: 'Program.cs', isDirectory: false, readable: true }] });
+      return Response.json({ content: 'public class Program { }' });
+    });
+    render(<WorkspaceFileBrowser workspacePath="/repo" />);
+    fireEvent.click(await screen.findByText('Program.cs'));
+    expect(await screen.findByLabelText('File contents')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.hljs-keyword')?.textContent).toBe('public'));
+  });
+
   it('keeps dirty content across tab switches and guards closing the Files tab', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost');

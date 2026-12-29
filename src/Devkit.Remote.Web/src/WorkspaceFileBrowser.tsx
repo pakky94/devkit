@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { api } from './api';
 import { Icon } from './components/Icon';
 import { MarkdownContent } from './MarkdownContent';
+import { SyntaxHighlightedEditor } from './SyntaxHighlightedEditor';
+import { sourceLanguageForPath } from './syntaxLanguages';
 
 type Entry = { name: string; isDirectory: boolean; readable: boolean };
 export type FileBrowserHandle = { navigate: (proceed: () => void, cancel?: () => void) => void };
@@ -102,6 +104,7 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
   const busy = loading || saving;
   const isMarkdown = selected.toLowerCase().endsWith('.md');
   const showingMarkdownPreview = isMarkdown && markdownPreview;
+  const highlightable = !isMarkdown && !!sourceLanguageForPath(selected);
   return <section className="workspace-tool" aria-label="Workspace files">
     <div className="workspace-tool-body">
       <aside className="workspace-tool-sidebar">
@@ -142,13 +145,15 @@ export function WorkspaceFileBrowser({ workspacePath, ref }: {
           <div className="workspace-tool-actions">
             {!showingMarkdownPreview && <button type="button" className="text-button" aria-pressed={wrapLines} onClick={() => setWrapLines(value => !value)}>Wrap lines</button>}
             {isMarkdown && <button type="button" className="text-button" aria-pressed={showingMarkdownPreview} onClick={() => setMarkdownPreview(value => !value)}>{showingMarkdownPreview ? 'Edit Markdown' : 'Preview Markdown'}</button>}
-            <button type="button" className="outline-button" disabled={!dirty || busy || showingMarkdownPreview} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
+            {!showingMarkdownPreview && <button type="button" className="outline-button" disabled={!dirty || busy} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
           </div>
         </header>}
         {error && <p className="action-error" role="alert">{error}</p>}
         {selected ? showingMarkdownPreview
           ? <div className="workspace-tool-code workspace-file-markdown wrap-lines" aria-label="Markdown preview"><MarkdownContent text={content} /></div>
-          : <textarea className={`workspace-tool-code${wrapLines ? ' wrap-lines' : ''}`} aria-label="File contents" value={content} readOnly={busy} spellCheck={false} onChange={event => setContent(event.target.value)} />
+          : highlightable
+            ? <SyntaxHighlightedEditor file={selected} value={content} wrapLines={wrapLines} readOnly={busy} onChange={setContent} />
+            : <textarea className={`workspace-tool-code${wrapLines ? ' wrap-lines' : ''}`} aria-label="File contents" value={content} readOnly={busy} spellCheck={false} onChange={event => setContent(event.target.value)} />
           : <div className="workspace-tool-empty"><Icon name="file" /><strong>{loading && entries.length ? 'Opening file…' : 'Select a file'}</strong><p>Choose a text file to view or edit it.</p></div>}
       </div>
     </div>
