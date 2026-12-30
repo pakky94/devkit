@@ -74,7 +74,21 @@ The transcript can use smaller pages for attachment-heavy history. Older pages s
 
 The companion does not start or discover a harness service just because its host starts. On the first operation that needs OpenCode (including loading a session's model and agent choices or creating a session), it connects to the configured OpenCode service or discovers the managed service. When run as the user who owns the managed service, it starts that service if stopped, waits for it to become ready, then authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
 
-Each session is owned by the harness that created it; Devkit Remote uses that harness for the session's transcript, controls, model list, and agent list. Creating a new session uses the selected harness. While OpenCode is the only supported harness, it is the default.
+Each session is owned by the harness that created it; Devkit Remote uses that harness for the session's transcript, controls, model list, agent list, and composer suggestions. Creating a new session uses the selected harness. While OpenCode is the only supported harness, it is the default.
+
+## Complete session commands and skill mentions
+
+In a writable session composer, the owning harness provider defines which triggers open suggestions, where those triggers apply in the draft, and what text a selection inserts. The shared composer supports a trigger that offers more than one kind of suggestion, such as a harness that places both skills and commands under `/`.
+
+For OpenCode sessions, `/` at the start of the draft suggests runnable session commands, and `@` at a mention position suggests skills that can be included inline in the prompt. The command catalog includes project, global, and built-in commands exposed by the harness that Remote can run in the current session. Native harness UI actions and Devkit Remote actions are outside this catalog.
+
+Suggestions filter as the operator types and show names and descriptions when available. Arrow keys move the highlight. Enter, Tab, click, or tap inserts the selected token into the draft without sending, leaving the operator free to add arguments or more text. Escape closes the menu without changing the draft. Enter still sends and Shift+Enter still inserts a newline when the menu is not handling a selection.
+
+In both the local UI and paired clients, autocomplete uses the selected session's host, checkout, and owning harness. It refreshes the relevant catalog when the menu opens and filters locally between keystrokes. A missing catalog does not block ordinary prompting. Text that does not match a command or skill under the owning harness's conventions is sent as plain text.
+
+On explicit send, a recognized leading command runs through the owning harness with its arguments, and recognized skill mentions are sent with the surrounding prompt. Attachments are preserved when the invocation supports them. If an attachment is unsupported, the composer reports the problem and keeps the draft.
+
+**Scenario:** Given `/review` exists in an OpenCode session in worktree A, when the operator types `/rev`, accepts `/review`, and appends `src/app.ts`, nothing runs until they send. On send, OpenCode runs `review` with `src/app.ts`. In an OpenCode session in worktree B without that command, sending the same text submits an ordinary prompt.
 
 ## Recover after losing the connection
 
