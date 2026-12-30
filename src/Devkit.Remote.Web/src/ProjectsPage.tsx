@@ -3,7 +3,9 @@ import type { ProjectTreeItem } from './types';
 
 export type ProjectAction =
   | { kind: 'add'; path?: string }
-  | { kind: 'edit' | 'worktree'; project: ProjectTreeItem };
+  | { kind: 'edit'; project: ProjectTreeItem }
+  | { kind: 'worktree'; project: ProjectTreeItem }
+  | { kind: 'worktree-settings' };
 
 type Props = {
   projects: ProjectTreeItem[] | null;
@@ -19,9 +21,10 @@ export function ProjectsPage({ projects, message, readOnly, onAction, onOpenWork
   return <section className="section-block" aria-label="Registered projects">
     <div className="section-heading">
       <h2>Registered projects {projects && <span className="muted-count">{projects.length}</span>}</h2>
-      {!readOnly && <button className="outline-button" onClick={() => onAction({ kind: 'add' })}>
-        <Icon name="plus" /> Add project
-      </button>}
+      {!readOnly && <div className="project-card-actions">
+        <button className="outline-button" onClick={() => onAction({ kind: 'worktree-settings' })}>Worktree settings</button>
+        <button className="outline-button" onClick={() => onAction({ kind: 'add' })}><Icon name="plus" /> Add project</button>
+      </div>}
     </div>
     {!projects ? <div className="empty-panel" role="status">
       {message} <button className="outline-button" onClick={onReload}>Refresh projects</button>

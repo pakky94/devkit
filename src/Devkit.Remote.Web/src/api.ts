@@ -19,3 +19,11 @@ export async function requireSuccess(response: Response, action: string): Promis
   const body = await response.json().catch(() => null);
   throw new Error(body?.detail || body?.error || `${action} (${response.status}).`);
 }
+
+export async function sendJson(endpoint: string, method: string, body: object, failure: string) {
+  const response = await fetch(`${api}/${endpoint}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  await requireSuccess(response, failure);
+  return response;
+}

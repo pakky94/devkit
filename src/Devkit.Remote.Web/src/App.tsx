@@ -7,6 +7,7 @@ import { WorkspaceWindows } from './WorkspaceWindows';
 import type { FileBrowserHandle } from './WorkspaceFileBrowser';
 import { ProjectsPage, type ProjectAction } from './ProjectsPage';
 import { ProjectDialog } from './ProjectDialog';
+import { WorktreeDialog, WorktreeSettingsDialog } from './WorktreeDialog';
 import type { ConnectionState, ProjectTreeItem, SessionEntry } from './types';
 import { PairClientDialog } from './PairClientDialog';
 import { ClientHostsPage } from './ClientHostsPage';
@@ -210,21 +211,22 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     return session;
   }
   const snapshot = connection.snapshot;
+  function closeProjectDialog() { setProjectAction(null); }
+  function projectSaved(path?: string) {
+    closeProjectDialog();
+    void refreshRegisteredProjects();
+    if (path) writeSelection(path);
+  }
   const sessionListProps = {
     snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
     onSelectSession: selectSession, onProjectAction: setProjectAction, readOnly: clientMode,
   };
   return <>
     {sidebarSessionsHost && createPortal(<ProjectWorkspaceNav {...sessionListProps} />, sidebarSessionsHost)}
-    {projectAction && <ProjectDialog action={projectAction}
-      onClose={() => setProjectAction(null)}
-      onSaved={path => {
-        setProjectAction(null);
-        void refreshRegisteredProjects();
-        if (path) writeSelection(path);
-      }}
-      onRemove={unregisterProject}
-    />}
+    {projectAction?.kind === 'worktree' && <WorktreeDialog project={projectAction.project} onClose={closeProjectDialog} onCreated={projectSaved} />}
+    {projectAction?.kind === 'worktree-settings' && <WorktreeSettingsDialog onClose={closeProjectDialog} />}
+    {(projectAction?.kind === 'add' || projectAction?.kind === 'edit') && <ProjectDialog action={projectAction}
+      onClose={closeProjectDialog} onSaved={projectSaved} onRemove={unregisterProject} />}
     <div className={`workspace-content ${activeView === 'sessions' ? 'sessions-view' : 'management-view'}`}>
     {activeView === 'projects' && <div className="workspace-tools">
       <ProjectsPage projects={registeredProjects.items} message={registeredProjects.message} readOnly={clientMode}

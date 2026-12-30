@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, errorMessage, requireSuccess } from './api';
+import { api, errorMessage, requireSuccess, sendJson } from './api';
 import type { ProjectAction } from './ProjectsPage';
 
 type Props = {
-  action: ProjectAction;
+  action: Extract<ProjectAction, { kind: 'add' | 'edit' }>;
   onClose: () => void;
   onSaved: (workspacePath?: string) => void;
   onRemove: (path: string) => Promise<boolean>;
@@ -13,9 +13,6 @@ export function ProjectDialog({ action, onClose, onSaved, onRemove }: Props) {
   const project = action.kind === 'add' ? null : action.project;
   const [path, setPath] = useState(action.kind === 'add' ? action.path ?? '' : '');
   const [name, setName] = useState(action.kind === 'edit' ? action.project.name : '');
-  const [branch, setBranch] = useState('');
-  const [createBranch, setCreateBranch] = useState(true);
-  const [parentPath, setParentPath] = useState('');
   const [browse, setBrowse] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -37,21 +34,14 @@ export function ProjectDialog({ action, onClose, onSaved, onRemove }: Props) {
     if (browse) return;
     void run(async () => {
       if (action.kind === 'add') {
-        const response = await sendProjectRequest('registered-projects', 'POST', { path }, 'Could not add project');
+        const response = await sendJson('registered-projects', 'POST', { path }, 'Could not add project');
         const registered = await response.json() as { path: string };
         onSaved(registered.path);
-      } else if (action.kind === 'edit') {
-        await sendProjectRequest('registered-projects', 'PATCH', {
+      } else {
+        await sendJson('registered-projects', 'PATCH', {
           path: action.project.path, name: name.trim(),
         }, 'Could not save project name');
         onSaved();
-      } else {
-        const response = await sendProjectRequest('worktrees', 'POST', {
-          projectPath: action.project.path, name: name.trim(), branch: branch.trim(), createBranch,
-          ...(parentPath.trim() ? { parentPath: parentPath.trim() } : {}),
-        }, 'Could not create worktree');
-        const created = await response.json() as { path: string };
-        onSaved(created.path);
       }
     }, 'Could not save changes.');
   }
@@ -63,7 +53,7 @@ export function ProjectDialog({ action, onClose, onSaved, onRemove }: Props) {
     }, 'Could not remove project.');
   }
 
-  const title = action.kind === 'add' ? 'Add project' : action.kind === 'edit' ? 'Edit project' : 'New worktree';
+  const title = action.kind === 'add' ? 'Add project' : 'Edit project';
   return <dialog ref={dialog} className="pair-dialog project-dialog" aria-labelledby="project-dialog-title" onCancel={event => {
     event.preventDefault();
     if (!pending) onClose();
@@ -83,12 +73,6 @@ export function ProjectDialog({ action, onClose, onSaved, onRemove }: Props) {
           <label>Display name<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required autoFocus /></label>
           <p className="pair-dialog-copy">This name only appears in Devkit Remote. The folder path stays the same.</p>
         </>}
-        {action.kind === 'worktree' && <>
-          <label>Worktree folder name<input value={name} onChange={event => setName(event.target.value)} maxLength={100} placeholder="feature-search" required autoFocus /></label>
-          <label>Branch name<input value={branch} onChange={event => setBranch(event.target.value)} maxLength={200} placeholder="feature/search" required /></label>
-          <label className="checkbox-label"><input type="checkbox" checked={createBranch} onChange={event => setCreateBranch(event.target.checked)} /> Create a new branch</label>
-          <label>Parent folder (optional)<input value={parentPath} onChange={event => setParentPath(event.target.value)} placeholder="Defaults to the project folder" /></label>
-        </>}
       </fieldset>
     </form>
     {browse && !pending && <FolderPicker onChoose={folder => { setPath(folder); setBrowse(false); setError(''); }} />}
@@ -96,19 +80,11 @@ export function ProjectDialog({ action, onClose, onSaved, onRemove }: Props) {
     <div className="pair-dialog-actions">
       {action.kind === 'edit' && <button type="button" className="quiet-button remove-project" disabled={pending} onClick={remove}>Remove project</button>}
       <button type="button" className="quiet-button" disabled={pending} onClick={onClose}>Cancel</button>
-      <button className="primary-button" form="project-form" disabled={pending || browse || (action.kind === 'add' ? !path.trim() : !name.trim()) || (action.kind === 'worktree' && !branch.trim())}>
-        {pending ? 'Working…' : action.kind === 'add' ? 'Add project' : action.kind === 'edit' ? 'Save name' : 'Create worktree'}
+      <button className="primary-button" form="project-form" disabled={pending || browse || (action.kind === 'add' ? !path.trim() : !name.trim())}>
+        {pending ? 'Working…' : action.kind === 'add' ? 'Add project' : 'Save name'}
       </button>
     </div>
   </dialog>;
-}
-
-async function sendProjectRequest(endpoint: string, method: string, body: object, failure: string) {
-  const response = await fetch(`${api}/${endpoint}`, {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  await requireSuccess(response, failure);
-  return response;
 }
 
 type FolderListing = {
@@ -155,7 +131,7 @@ function FolderPicker({ onChoose }: { onChoose: (path: string) => void }) {
     setCreating(true);
     setCreateError('');
     try {
-      const response = await sendProjectRequest('projects', 'POST', { parentPath: listing.path, name }, 'Could not create folder');
+      const response = await sendJson('projects', 'POST', { parentPath: listing.path, name }, 'Could not create folder');
       const created = await response.json() as { path: string };
       onChoose(created.path);
     } catch (failure) { setCreateError(errorMessage(failure, 'Could not create folder.')); }

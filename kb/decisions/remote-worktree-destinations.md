@@ -1,6 +1,6 @@
 # Keep new Remote worktrees in host-owned, per-project folders
 
-**Status:** Accepted requirement; implementation pending.
+**Status:** Accepted.
 
 ## Context
 
@@ -17,3 +17,5 @@ Use one configurable worktree base on the Remote host, defaulting to `~/.devkit/
 - Per-project base settings would add another persistent setting to manage. The host-wide setting covers the usual case, and the one-time override covers exceptions without changing later defaults.
 
 See [Create a worktree from a branch](../requirements/remote-companion.md#create-a-worktree-from-a-branch) for the agreed behavior.
+
+The [host endpoints](../../src/Devkit.Remote/WorktreeCreation.cs) resolve branch choices and calculate the destination. The host checks that the preview still matches before invoking Git. The [workspace catalog](../../src/Devkit.Remote/WorkspaceCatalog.cs) persists the optional base override alongside the host's other workspace settings.

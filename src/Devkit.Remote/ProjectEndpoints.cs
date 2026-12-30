@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Devkit.Remote;
 
-internal static class ProjectEndpoints
+internal static partial class ProjectEndpoints
 {
     internal static void MapProjectEndpoints(this WebApplication app)
     {
@@ -73,12 +73,11 @@ internal static class ProjectEndpoints
             if (parentResult.Item2 is not null) return parentResult.Item2;
             var parent = parentResult.Item1!;
             var destination = Path.GetFullPath(Path.Combine(parent, request.Name));
-            if (Directory.Exists(destination) || File.Exists(destination)) return Results.Conflict(new { error = "Worktree destination already exists." });
-            var args = BuildWorktreeArguments(request, destination);
-            var result = await RunGit(project.Path!, args, token, TimeSpan.FromMinutes(2));
-            if (result.ExitCode != 0) return GitError(result);
-            return Results.Created($"/remote/v1/worktrees?projectPath={Uri.EscapeDataString(project.Path!)}", new { path = destination, branch = request.Branch });
+            return await AddWorktreeAsync(project.Path!, destination, request.Branch,
+                BuildWorktreeArguments(request, destination), createParent: false, token);
         });
+
+        MapWorktreeCreation(api);
     }
 
     private static string DefaultProjectRoot()
@@ -90,32 +89,41 @@ internal static class ProjectEndpoints
 
     internal static IReadOnlyList<WorktreeInfo> ParseWorktrees(string output)
     {
-            var worktrees = new List<WorktreeInfo>();
-            string? path = null, branch = null;
-            foreach (var rawLine in output.Split('\n'))
+        var worktrees = new List<WorktreeInfo>();
+        string? path = null, branch = null;
+        var nulTerminated = output.Contains('\0');
+        foreach (var rawLine in output.Split(nulTerminated ? '\0' : '\n'))
+        {
+            var line = nulTerminated ? rawLine : rawLine.TrimEnd('\r');
+            if (line.StartsWith("worktree ", StringComparison.Ordinal)) path = line[9..];
+            else if (line.StartsWith("branch ", StringComparison.Ordinal)) branch = line[7..];
+            else if (line.Length == 0)
             {
-                var line = rawLine.TrimEnd('\r');
-                if (line.StartsWith("worktree ", StringComparison.Ordinal)) path = line[9..].Trim();
-                else if (line.StartsWith("branch ", StringComparison.Ordinal)) branch = line[7..].Trim();
-                else if (line.Length == 0) { if (path is not null) worktrees.Add(new WorktreeInfo(path, branch)); path = branch = null; }
+                if (path is not null) worktrees.Add(new WorktreeInfo(path, branch));
+                path = branch = null;
             }
-            if (path is not null) worktrees.Add(new WorktreeInfo(path, branch));
-            return worktrees;
+        }
+        if (path is not null) worktrees.Add(new WorktreeInfo(path, branch));
+        return worktrees;
     }
 
     internal static async Task<(IReadOnlyList<WorktreeInfo> Items, IResult? Error)> ListWorktreesAsync(
         string projectPath, CancellationToken token)
     {
-        var result = await RunGit(projectPath, ["worktree", "list", "--porcelain"], token);
+        var result = await RunGit(projectPath, ["worktree", "list", "--porcelain", "-z"], token);
         return result.ExitCode == 0
-            ? (ParseWorktrees(result.Output), null)
+            ? (ParseWorktrees(result.Output).Select(item => item with { Path = Path.GetFullPath(item.Path) }).ToArray(), null)
             : ([], GitError(result));
     }
 
     internal static async Task<string?> GitRootAsync(string path, CancellationToken token)
     {
         var result = await RunGit(path, ["rev-parse", "--show-toplevel"], token);
-        return result.ExitCode == 0 ? Path.GetFullPath(result.Output.Trim()) : null;
+        if (result.ExitCode != 0) return null;
+        // Remove Git's line terminator without changing significant whitespace in the folder name.
+        var root = result.Output.EndsWith('\n') ? result.Output[..^1] : result.Output;
+        if (OperatingSystem.IsWindows()) root = root.TrimEnd('\r');
+        return Path.GetFullPath(root);
     }
 
     internal static IReadOnlyList<string> BuildWorktreeArguments(CreateWorktree request, string destination)

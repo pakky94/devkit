@@ -43,4 +43,25 @@ public sealed class WorkspaceCatalogTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void WorktreeBaseCanBeSetAndClearedAcrossCatalogRestarts()
+    {
+        var root = Directory.CreateTempSubdirectory("devkit-worktree-settings-");
+        var statePath = Path.Combine(root.FullName, "workspace-state.json");
+        var customBase = Path.Combine(root.FullName, "custom-base");
+        try
+        {
+            var catalog = new WorkspaceCatalog(statePath);
+            Assert.Null(catalog.WorktreeBase);
+
+            catalog.SaveWorktreeBase(customBase);
+            var reopened = new WorkspaceCatalog(statePath);
+            Assert.Equal(customBase, reopened.WorktreeBase);
+
+            reopened.SaveWorktreeBase(null);
+            Assert.Null(new WorkspaceCatalog(statePath).WorktreeBase);
+        }
+        finally { root.Delete(recursive: true); }
+    }
 }

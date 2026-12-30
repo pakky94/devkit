@@ -47,6 +47,18 @@ public sealed class RemoteProjectEndpointTests
     }
 
     [Fact]
+    public void NullTerminatedWorktreePathsPreserveWhitespace()
+    {
+        const string worktreePath = "/projects/worktree\n with spaces ";
+        var output = $"worktree {worktreePath}\0HEAD abcdef\0branch refs/heads/feature\0\0";
+
+        var worktree = Assert.Single(ProjectEndpoints.ParseWorktrees(output));
+
+        Assert.Equal(worktreePath, worktree.Path);
+        Assert.Equal("refs/heads/feature", worktree.Branch);
+    }
+
+    [Fact]
     public void CreatingBranchStartsFromRepositoryHeadInsteadOfResolvingNewBranch()
     {
         var args = ProjectEndpoints.BuildWorktreeArguments(

@@ -37,6 +37,8 @@ The client agent binds to loopback, keeps an independently reachable/offline sta
 
 Open **Projects** to see registered projects and their workspaces. Use **Add project** to paste a host folder path or browse for one. **Edit project** lets you change its display name or remove the registration. On a Git project, use **New worktree** from its project card or workspace navigation.
 
+Enter a branch name and select **Start from** to preview the new checkout's path. Remote defaults to a dedicated project folder under `~/.devkit/worktrees` on the host. **Projects → Worktree settings** changes the base for future worktrees; **Advanced** can override one destination or check out an existing local branch.
+
 The same-origin `/remote/v1` API can browse directories and create project directories or Git worktrees:
 
 - `GET /projects?path=/absolute/directory` lists child directories (with an `isGit` flag). If `path` is omitted, the host uses `~/Projects` when it exists, otherwise the host user's home directory.
@@ -44,7 +46,10 @@ The same-origin `/remote/v1` API can browse directories and create project direc
 - `GET /projects/root` returns that default directory so a browser can begin browsing without guessing a host path.
 - `POST /projects` with `{"parentPath":"/absolute/directory","name":"project"}` creates a child directory.
 - `GET /worktrees?projectPath=/absolute/git/repository` lists linked worktrees.
-- `POST /worktrees` with `{"projectPath":"/absolute/git/repository","name":"feature-work","branch":"feature","createBranch":true}` creates a worktree and branch. Omit `createBranch` to attach an existing branch. `parentPath` optionally chooses another existing parent directory.
+- `GET /worktrees/options?projectPath=…` lists local and remote-tracking branches and the registered checkout’s current branch. `GET /worktrees/destination?projectPath=…&branch=…` previews the full path and reports whether it is occupied; add `destination` to preview a one-time override.
+- `POST /worktrees/create` accepts `projectPath`, `branch`, `startFrom` (a full Git ref), `useExistingBranch`, `destination` (optional override), and `previewPath`. When attaching an existing local branch, use `useExistingBranch: true` and omit `startFrom`.
+- `GET /worktree-settings` returns the built-in base and saved override. `PUT /worktree-settings` saves `basePath`, or clears the override when `basePath` is `null`.
+- The existing `POST /worktrees` API still accepts a folder `name`, `branch`, and optional `createBranch` and `parentPath`. If `parentPath` is omitted, this API creates the folder inside the checkout.
 
 All paths are local host paths. Project creation makes a directory only (it does not initialize Git). Worktree operations require an existing Git repository. These APIs are available to callers on the local host.
 

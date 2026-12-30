@@ -20,6 +20,26 @@ internal sealed class WorkspaceCatalog
         get { lock (_gate) return _state.Projects.ToArray(); }
     }
 
+    internal string? WorktreeBase
+    {
+        get { lock (_gate) return _state.WorktreeBase; }
+    }
+
+    internal void SaveWorktreeBase(string? path)
+    {
+        lock (_gate)
+        {
+            var previous = _state.WorktreeBase;
+            _state.WorktreeBase = path;
+            try { Save(); }
+            catch
+            {
+                _state.WorktreeBase = previous;
+                throw;
+            }
+        }
+    }
+
     internal bool RegisterProject(string path)
     {
         lock (_gate)
@@ -113,6 +133,7 @@ internal sealed class WorkspaceCatalog
 
     private sealed class CatalogState
     {
+        public string? WorktreeBase { get; set; }
         public List<RegisteredProject> Projects { get; set; } = [];
         public Dictionary<string, WorkspaceLayout> Layouts { get; set; } = new(StringComparer.Ordinal);
     }
