@@ -19,6 +19,39 @@ internal static partial class ProjectEndpoints
         api.MapGet("/worktrees/options", GetWorktreeOptionsAsync);
         api.MapGet("/worktrees/destination", PreviewWorktreeDestinationAsync);
         api.MapPost("/worktrees/create", CreatePlannedWorktreeAsync);
+        api.MapDelete("/worktrees", RemoveWorktreeAsync);
+    }
+
+    private static async Task<IResult> RemoveWorktreeAsync(
+        string? projectPath, string? worktreePath, bool deleteFolder, WorkspaceCatalog catalog, CancellationToken token)
+    {
+        var (project, error) = ResolveRegisteredGitProject(projectPath, catalog);
+        if (error is not null) return error;
+        var target = ResolveAbsolutePath(worktreePath);
+        if (target.Error is not null) return target.Error;
+        if (string.Equals(target.Path, project, HostPathComparison))
+            return Results.BadRequest(new { error = "The registered project workspace cannot be removed as a worktree." });
+        var worktrees = await ListWorktreesAsync(project!, token);
+        if (worktrees.Error is not null) return worktrees.Error;
+        if (!worktrees.Items.Any(item => string.Equals(Path.GetFullPath(item.Path), target.Path, HostPathComparison)))
+            return Results.NotFound(new { error = "This path is not a linked worktree of the registered project." });
+
+        if (deleteFolder)
+        {
+            var result = await RunGit(project!, ["worktree", "remove", "--", target.Path!], token, TimeSpan.FromMinutes(2));
+            if (result.ExitCode != 0) return GitError(result);
+            RemoveEmptyManagedProjectFolder(project!, target.Path!, catalog);
+            return Results.NoContent();
+        }
+
+        var marker = Path.Combine(target.Path!, ".git");
+        if (!File.Exists(marker))
+            return Results.Conflict(new { error = "The worktree metadata is unavailable; the folder was left unchanged." });
+        try { File.Delete(marker); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return Results.Problem("Could not detach the worktree folder.", statusCode: StatusCodes.Status400BadRequest); }
+        var prune = await RunGit(project!, ["worktree", "prune", "--expire=now"], token);
+        return prune.ExitCode == 0 ? Results.NoContent() : GitError(prune);
     }
 
     private static WorktreeSettings GetWorktreeSettings(WorkspaceCatalog catalog)
@@ -155,11 +188,34 @@ internal static partial class ProjectEndpoints
         var root = settings.BasePath ?? settings.DefaultBasePath;
         if (!Path.IsPathFullyQualified(root))
             return (null, Results.BadRequest(new { error = "The host home folder is unavailable. Set a custom base in Worktree settings." }));
+        return (Path.Combine(root, ManagedProjectFolderName(project), WorktreeFolderName(branch, "worktree")), null);
+    }
+
+    private static string ManagedProjectFolderName(string project)
+    {
         var projectPath = Path.TrimEndingDirectorySeparator(project);
         var identity = OperatingSystem.IsWindows() ? projectPath.ToUpperInvariant() : projectPath;
         var suffix = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16];
-        var projectFolder = $"{WorktreeFolderName(Path.GetFileName(projectPath), "project")}-{suffix}";
-        return (Path.Combine(root, projectFolder, WorktreeFolderName(branch, "worktree")), null);
+        return $"{WorktreeFolderName(Path.GetFileName(projectPath), "project")}-{suffix}";
+    }
+
+    private static void RemoveEmptyManagedProjectFolder(string project, string worktreePath, WorkspaceCatalog catalog)
+    {
+        try
+        {
+            var settings = GetWorktreeSettings(catalog);
+            var expectedParent = Path.GetFullPath(Path.Combine(
+                settings.BasePath ?? settings.DefaultBasePath, ManagedProjectFolderName(project)));
+            var actualParent = Path.GetFullPath(Path.GetDirectoryName(worktreePath)!);
+            if (!string.Equals(expectedParent, actualParent, HostPathComparison) || !Directory.Exists(actualParent))
+                return;
+            if (!Directory.EnumerateFileSystemEntries(actualParent).Any())
+                Directory.Delete(actualParent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // Worktree removal already succeeded; parent cleanup is best-effort.
+        }
     }
 
     private static string WorktreeFolderName(string value, string fallback)

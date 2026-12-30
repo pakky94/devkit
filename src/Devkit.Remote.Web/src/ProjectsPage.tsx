@@ -1,4 +1,5 @@
 import { Icon } from './components/Icon';
+import { WorktreeActionsMenu } from './WorktreeActionsMenu';
 import type { ProjectTreeItem } from './types';
 
 export type ProjectAction =
@@ -15,9 +16,10 @@ type Props = {
   onOpenWorkspace: (path: string) => void;
   onOpenTerminal: (path: string) => void;
   onReload: () => void;
+  onRemoveWorktree: (project: ProjectTreeItem, path: string, deleteFolder: boolean) => void;
 };
 
-export function ProjectsPage({ projects, message, readOnly, onAction, onOpenWorkspace, onOpenTerminal, onReload }: Props) {
+export function ProjectsPage({ projects, message, readOnly, onAction, onOpenWorkspace, onOpenTerminal, onReload, onRemoveWorktree }: Props) {
   return <section className="section-block" aria-label="Registered projects">
     <div className="section-heading">
       <h2>Registered projects {projects && <span className="muted-count">{projects.length}</span>}</h2>
@@ -53,6 +55,8 @@ export function ProjectsPage({ projects, message, readOnly, onAction, onOpenWork
               <button onClick={() => onOpenTerminal(workspace.path)} title="Open terminal" aria-label={`Open terminal in ${workspace.path}`}>
                 <Icon name="terminal" />
               </button>
+              {!readOnly && project.isGit && !workspace.isMain &&
+                <WorktreeActionsMenu project={project} path={workspace.path} onRemove={onRemoveWorktree} />}
             </li>)}
           </ul>
           {!readOnly && <div className="project-card-actions">

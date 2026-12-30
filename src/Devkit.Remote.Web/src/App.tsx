@@ -217,9 +217,31 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     void refreshRegisteredProjects();
     if (path) writeSelection(path);
   }
+  async function removeWorktree(project: ProjectTreeItem, path: string, deleteFolder: boolean) {
+    const action = deleteFolder
+      ? 'Remove this linked worktree and permanently delete its folder and files?'
+      : 'Remove this linked worktree from Git and keep its folder and files as ordinary files?';
+    if (!window.confirm(`${action}\n\n${path}`)) return;
+    try {
+      const query = new URLSearchParams({ projectPath: project.path, worktreePath: path, deleteFolder: String(deleteFolder) });
+      await requireSuccess(await fetch(`${api}/worktrees?${query}`, { method: 'DELETE' }), 'Could not remove worktree');
+      await refreshRegisteredProjects();
+      if (workspacePath === path) {
+        const next = project.path;
+        const url = new URL(location.href);
+        url.searchParams.set('workspace', next);
+        url.searchParams.delete('session');
+        history.replaceState(null, '', url);
+        setWorkspacePath(next);
+        setSessionId(null);
+      }
+    } catch (error) {
+      window.alert(errorMessage(error, 'Could not remove worktree.'));
+    }
+  }
   const sessionListProps = {
     snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
-    onSelectSession: selectSession, onProjectAction: setProjectAction, readOnly: clientMode,
+    onSelectSession: selectSession, onProjectAction: setProjectAction, onRemoveWorktree: removeWorktree, readOnly: clientMode,
   };
   return <>
     {sidebarSessionsHost && createPortal(<ProjectWorkspaceNav {...sessionListProps} />, sidebarSessionsHost)}
@@ -228,10 +250,11 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     {(projectAction?.kind === 'add' || projectAction?.kind === 'edit') && <ProjectDialog action={projectAction}
       onClose={closeProjectDialog} onSaved={projectSaved} onRemove={unregisterProject} />}
     <div className={`workspace-content ${activeView === 'sessions' ? 'sessions-view' : 'management-view'}`}>
-    {activeView === 'projects' && <div className="workspace-tools">
+      {activeView === 'projects' && <div className="workspace-tools">
       <ProjectsPage projects={registeredProjects.items} message={registeredProjects.message} readOnly={clientMode}
         onAction={setProjectAction} onOpenWorkspace={selectWorkspace}
         onOpenTerminal={path => writeSelection(path, null, () => setTerminalCwd(path))}
+        onRemoveWorktree={removeWorktree}
         onReload={refreshRegisteredProjects} />
     </div>}
     {activeView === 'sessions' && <div className="conversation-workspace">

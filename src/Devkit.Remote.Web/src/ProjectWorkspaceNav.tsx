@@ -1,5 +1,7 @@
 import { Icon } from './components/Icon';
+import { WorktreeActionsMenu } from './WorktreeActionsMenu';
 import type { ProjectAction } from './ProjectsPage';
+import { useState } from 'react';
 import type { ConnectionState, ProjectTreeItem, SessionEntry, SessionSnapshot } from './types';
 
 type Props = {
@@ -11,10 +13,12 @@ type Props = {
   onSelectWorkspace: (path: string) => void;
   onSelectSession: (session: SessionEntry) => void;
   onProjectAction: (action: ProjectAction) => void;
+  onRemoveWorktree: (project: ProjectTreeItem, path: string, deleteFolder: boolean) => void;
   readOnly?: boolean;
 };
 
-export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects, workspacePath, onSelectWorkspace, onSelectSession, onProjectAction, readOnly = false }: Props) {
+export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects, workspacePath, onSelectWorkspace, onSelectSession, onProjectAction, onRemoveWorktree, readOnly = false }: Props) {
+  const [contextWorktree, setContextWorktree] = useState<{ path: string; version: number } | null>(null);
   const sessions = snapshot?.sessions ?? [];
   const workspaces = projects.flatMap(project => project.workspaces.map(workspace => ({ ...workspace, project })));
   const unassigned = sessions.filter(session => !workspaces.some(workspace => workspace.path === session.directory));
@@ -34,12 +38,21 @@ export function ProjectWorkspaceNav({ snapshot, connection, sessionId, projects,
             {!readOnly && <button className="sidebar-project-action" aria-label={`Edit ${project.name || project.path}`} title="Edit project" onClick={() => onProjectAction({ kind: 'edit', project })}><Icon name="dots" /></button>}
           </div>
           <ul>{project.workspaces.map(workspace => (
-            <li key={workspace.path}>
+            <li className="sidebar-workspace-row" key={workspace.path}
+              onContextMenu={event => {
+                if (readOnly || !project.isGit || workspace.isMain) return;
+                event.preventDefault();
+                setContextWorktree(current => ({ path: workspace.path, version: (current?.version ?? 0) + 1 }));
+              }}>
               <button className={`workspace-tree-button ${workspacePath === workspace.path ? 'active' : ''}`} aria-current={workspacePath === workspace.path ? 'page' : undefined} onClick={() => onSelectWorkspace(workspace.path)}>
                 <span className={`workspace-tree-mark ${workspace.isMain ? 'main' : ''}`} />
                 <span><strong>{workspace.isMain ? 'Main' : workspace.name}</strong><small>{workspace.isMain ? project.path : workspace.branch || workspace.path}</small></span>
                 <span className="workspace-tree-count">{sessions.filter(session => session.directory === workspace.path).length || ''}</span>
               </button>
+              {!readOnly && project.isGit && !workspace.isMain &&
+                <WorktreeActionsMenu project={project} path={workspace.path} sidebar
+                  contextMenuVersion={contextWorktree?.path === workspace.path ? contextWorktree.version : 0}
+                  onRemove={onRemoveWorktree} />}
             </li>
           ))}</ul>
         </section>

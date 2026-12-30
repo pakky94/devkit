@@ -205,7 +205,7 @@ a { color: inherit; text-decoration: none; }
 .registered-project-grid .project-card h3 { font-size: 14px; }
 .registered-project-grid .project-card > p { font-size: 10px; }
 .project-workspaces { display: grid; gap: 5px; margin: 12px 0; padding: 0; list-style: none; }
-.project-workspaces li { display: flex; gap: 5px; }
+.project-workspaces li { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .project-workspaces button {
   display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 8px; border: 1px solid #e5e9e3;
   border-radius: 4px; color: #3a433b; background: #f7faf6; text-align: left; font-size: 11px;
@@ -215,6 +215,15 @@ a { color: inherit; text-decoration: none; }
 .project-workspaces button span, .project-workspaces button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-workspaces button small { margin-left: auto; color: #697469; }
 .project-workspaces .icon { flex: 0 0 13px; width: 13px; height: 13px; }
+.worktree-actions { position: relative; flex: 0 0 auto; }
+.workspace-actions-trigger { display: grid !important; place-items: center; width: 32px; height: 32px; padding: 0 !important; }
+.workspace-actions-trigger .icon { width: 15px; height: 15px; }
+.worktree-actions-menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; display: grid; width: max-content; min-width: 190px; padding: 4px; border: 1px solid #dce4da; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px #17211726; }
+.worktree-actions-menu button { display: grid; gap: 3px; width: 100%; padding: 8px 10px; border: 0; border-radius: 4px; color: #394339; text-align: left; background: transparent; font-size: 11px; }
+.worktree-actions-menu button:hover { background: #f0f5ef; }
+.worktree-actions-menu small { color: #748074; font-size: 9px; }
+.worktree-actions-menu .worktree-delete-action { color: #a33242; }
+.worktree-actions-menu .worktree-delete-action small { color: #a7656d; }
 .project-card-actions, .folder-picker-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .project-dialog { max-width: calc(100% - 32px); max-height: calc(100dvh - 32px); overflow: auto; color: #394339; }
@@ -260,6 +269,12 @@ a { color: inherit; text-decoration: none; }
 .project-workspace-nav .sidebar-project-action:hover { color: #fff; background: #39483b; }
 .sidebar-project-action .icon { width: 15px; height: 15px; }
 .project-tree ul, .unassigned-tree ul { display: grid; gap: 2px; margin: 0; padding: 0 0 0 10px; list-style: none; }
+.project-tree .sidebar-workspace-row { display: flex; align-items: center; min-width: 0; }
+.sidebar-workspace-row > .workspace-tree-button { flex: 1; width: auto; }
+.sidebar-worktree-actions .sidebar-project-action { display: grid; place-items: center; width: 24px; height: 27px; padding: 0; border: 0; border-radius: 4px; color: #91a18f; background: transparent; }
+.sidebar-worktree-actions .sidebar-project-action:hover, .sidebar-worktree-actions .sidebar-project-action[aria-expanded="true"] { color: #fff; background: #39483b; }
+.sidebar-worktree-actions .sidebar-project-action .icon { width: 15px; height: 15px; }
+.sidebar-worktree-actions .worktree-actions-menu { top: calc(100% + 2px); right: 0; }
 .workspace-tree-button { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid transparent; border-radius: 5px; color: #aab6aa; text-align: left; background: transparent; }
 .workspace-tree-button:hover { background: #2b382d; }
 .workspace-tree-button.active, .workspace-tree-button[aria-current] { border-color: #465847; color: #f0f5ef; background: #344438; }

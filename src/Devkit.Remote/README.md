@@ -46,6 +46,7 @@ The same-origin `/remote/v1` API can browse directories and create project direc
 - `GET /projects/root` returns that default directory so a browser can begin browsing without guessing a host path.
 - `POST /projects` with `{"parentPath":"/absolute/directory","name":"project"}` creates a child directory.
 - `GET /worktrees?projectPath=/absolute/git/repository` lists linked worktrees.
+- `DELETE /worktrees?projectPath=…&worktreePath=…&deleteFolder=false` removes a linked worktree while keeping its files as an ordinary directory; set `deleteFolder=true` to let Git remove the worktree directory too. The registered project checkout cannot be removed.
 - `GET /worktrees/options?projectPath=…` lists local and remote-tracking branches and the registered checkout’s current branch. `GET /worktrees/destination?projectPath=…&branch=…` previews the full path and reports whether it is occupied; add `destination` to preview a one-time override.
 - `POST /worktrees/create` accepts `projectPath`, `branch`, `startFrom` (a full Git ref), `useExistingBranch`, `destination` (optional override), and `previewPath`. When attaching an existing local branch, use `useExistingBranch: true` and omit `startFrom`.
 - `GET /worktree-settings` returns the built-in base and saved override. `PUT /worktree-settings` saves `basePath`, or clears the override when `basePath` is `null`.
