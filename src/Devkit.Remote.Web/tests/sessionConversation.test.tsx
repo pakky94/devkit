@@ -31,6 +31,76 @@ afterEach(() => {
 });
 
 describe('session transcript history', () => {
+  it.each([
+    { height: 180, top: 150, bottom: 330, expectedScroll: 30 },
+    { height: 300, top: 150, bottom: 450, expectedScroll: 50 },
+  ])('keeps the appropriate part of a switched question visible (height $height)', ({ height, top, bottom, expectedScroll }) => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [], agents: [] })));
+    const session: SessionEntry = { id: 'ses_scroll_question', title: 'Session', directory: '/repo', status: 'running' };
+    const field = (key: string, title: string) => ({ key, type: 'string', title, required: true, multiple: false, custom: true, hidden: false, when: false, options: [] });
+    const { container, getByRole } = render(<AgentWindow sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({ sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [], requests: [{ id: 'frm_scroll', kind: 'question', title: 'Questions', resources: [], fields: [field('q0', 'First'), field('q1', 'Second')] }], olderCursor: null } }));
+    const viewport = container.querySelector<HTMLElement>('.conversation-body')!;
+    const form = container.querySelector<HTMLElement>('.action-request')!;
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 200 });
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 300 } as DOMRect);
+    vi.spyOn(form, 'getBoundingClientRect').mockReturnValue({ top, bottom, height } as DOMRect);
+    viewport.scrollTop = 0;
+    fireEvent.click(getByRole('tab', { name: 'Second' }));
+    expect(viewport.scrollTop).toBe(expectedScroll);
+  });
+
+  it('shows questions after the transcript and submits all answers once', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const fetchMock = vi.fn(async () => Response.json({ models: [], agents: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const session: SessionEntry = { id: 'ses_question', title: 'Session', directory: '/repo', status: 'running' };
+    const request = { id: 'frm_1', kind: 'question', title: 'Questions', resources: [], fields: [
+      { key: 'q0', type: 'string', title: 'First', description: 'Choose one', required: true, multiple: false, custom: true, hidden: false, when: false, options: [{ value: 'A', label: 'A' }] },
+      { key: 'q1', type: 'multiselect', title: 'Second', required: true, multiple: true, custom: true, hidden: false, when: false, options: [{ value: 'B', label: 'B' }] },
+    ] };
+    const { getByText, getByRole, getByPlaceholderText, container, queryByText } = render(<AgentWindow sessionId={session.id} />);
+    const snapshot: SessionSnapshot = { sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [{ id: 'm1', role: 'assistant', text: 'Previous message' }], requests: [request], olderCursor: null } };
+    act(() => MockWebSocket.instances[0]?.sendSnapshot(snapshot));
+    const message = getByText('Previous message');
+    expect(message.compareDocumentPosition(getByText('Questions')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((getByRole('button', { name: 'Send answer' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(getByText('A'));
+    fireEvent.click(getByRole('button', { name: 'Next' }));
+    fireEvent.click(getByText('B'));
+    fireEvent.click(getByRole('checkbox', { name: /Other/ }));
+    fireEvent.change(container.querySelector('.custom-answer-input')!, { target: { value: 'Custom' } });
+    fireEvent.click(getByRole('button', { name: 'Previous' }));
+    expect((getByRole('radio', { name: 'A' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(getByRole('tab', { name: 'Second' }));
+    expect((getByRole('checkbox', { name: 'B' }) as HTMLInputElement).checked).toBe(true);
+    expect((getByPlaceholderText('Write your answer') as HTMLInputElement).value).toBe('Custom');
+    fireEvent.keyDown(getByRole('tab', { name: 'Second' }), { key: 'ArrowLeft' });
+    expect(getByRole('tab', { name: 'First' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(getByRole('button', { name: 'Send answer' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/sessions/ses_question/question/frm_1/reply'),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ answer: { q0: 'A', q1: ['B', 'Custom'] } }) })));
+    await waitFor(() => expect((getByRole('button', { name: 'Send answer' }) as HTMLButtonElement).disabled).toBe(true));
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({ ...snapshot, selected: { ...snapshot.selected!, requests: [] } }));
+    expect(queryByText('Questions')).toBeNull();
+  });
+
+  it('rejects a pending question without answering it', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const fetchMock = vi.fn(async () => Response.json({ models: [], agents: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const session: SessionEntry = { id: 'ses_question', title: 'Session', directory: '/repo', status: 'running' };
+    const { getByRole } = render(<AgentWindow sessionId={session.id} />);
+    act(() => MockWebSocket.instances[0]?.sendSnapshot({ sessions: [session], selectionUnavailable: false,
+      selected: { session, messages: [], requests: [{ id: 'frm_1', kind: 'question', title: 'Questions', resources: [], fields: [] }], olderCursor: null } }));
+    fireEvent.click(getByRole('button', { name: 'Reject question' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/question/frm_1/reject'), expect.objectContaining({ method: 'POST' })));
+  });
+
   it('lists subagents in a popover and opens the chosen session', () => {
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('fetch', vi.fn(async () => ({

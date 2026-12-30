@@ -136,6 +136,10 @@ public static class SessionActionEndpoints
                 ? Results.BadRequest(new { error = "Answer must contain 1–64 safe field keys and at most 4096 characters." })
                 : await Forward(adapter, sessionId, $"form/{Uri.EscapeDataString(requestId)}/reply", HttpMethod.Post, new { answer = request.Answer }, token));
 
+        api.MapPost("/{sessionId}/question/{requestId}/reject", async (string sessionId, string requestId, OpenCodeAdapter adapter, CancellationToken token) =>
+            !ValidSessionId(sessionId) || !ValidRequestId(requestId) ? Results.BadRequest(new { error = "Invalid session or request ID." }) :
+            await Forward(adapter, sessionId, $"form/{Uri.EscapeDataString(requestId)}", HttpMethod.Delete, null, token));
+
         api.MapGet("/{sessionId}/messages", async (string sessionId, string? cursor, OpenCodeAdapter adapter, CancellationToken token) =>
         {
             if (!ValidSessionId(sessionId))

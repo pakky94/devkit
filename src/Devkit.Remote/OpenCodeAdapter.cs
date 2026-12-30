@@ -342,9 +342,13 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     }
 
     private static InputRequest MapForm(NativeForm form) =>
-        new(form.Id, "question", SafeText(form.Title, 2000) ?? "Question", [], MapFields(form.Fields));
+        new(form.Id, "question", SafeText(form.Title, 2000) ?? "Question", [], MapFields(form.Fields, IsQuestionTool(form.Metadata)));
 
-    private static QuestionField[] MapFields(NativeFormField[]? fields) =>
+    private static bool IsQuestionTool(JsonElement? metadata) =>
+        metadata is { ValueKind: JsonValueKind.Object } value &&
+        value.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && kind.GetString() == "question";
+
+    private static QuestionField[] MapFields(NativeFormField[]? fields, bool questionTool) =>
         (fields ?? []).Take(64).Select(field =>
         {
             var type = SafeText(field.Type, 40) ?? "unknown";
@@ -353,7 +357,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
                 type,
                 SafeText(field.Title, 2000),
                 SafeText(field.Description, 4000),
-                field.Required,
+                questionTool ? true : field.Required,
                 type == "multiselect",
                 field.Custom,
                 field.Hidden ?? false,
@@ -400,7 +404,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
     private sealed record NativeToolState(string? Status, JsonElement? Input, NativeToolContent[]? Content, JsonElement? Error);
     private sealed record NativeToolContent(string Type, string? Text);
     private sealed record NativePermission(string Id, string Action, string[] Resources, string? Message);
-    private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields);
+    private sealed record NativeForm(string Id, string Title, NativeFormField[]? Fields, JsonElement? Metadata);
     private sealed record NativeFormField(string Key, string Type, string? Title, string? Description, bool? Required, bool? Custom, NativeFormOption[]? Options, bool? Hidden, JsonElement? When);
     private sealed record NativeFormOption(string Value, string Label, string? Description);
     private sealed record NativeDetails(NativeSession Session, ChatMessage[] Messages, InputRequest[] Requests, string? OlderCursor, SessionEntry[] Children, bool ChildrenUnavailable, string? MessagesUnavailable);

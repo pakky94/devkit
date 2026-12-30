@@ -124,6 +124,9 @@ public sealed class ClientTests
         Assert.True(ClientEndpoints.Allowed("workspace-sessions", "POST"));
         Assert.True(ClientEndpoints.Allowed("workspace-layout", "PUT"));
         Assert.True(ClientEndpoints.Allowed("sessions/ses_123/prompt", "POST"));
+        Assert.True(ClientEndpoints.Allowed("sessions/ses_123/question/frm_123/reply", "POST"));
+        Assert.True(ClientEndpoints.Allowed("sessions/ses_123/question/frm_123/reject", "POST"));
+        Assert.False(ClientEndpoints.Allowed("sessions/ses_123/question/frm_123/reject", "DELETE"));
         Assert.True(ClientEndpoints.Allowed("terminal", "GET"));
         Assert.False(ClientEndpoints.Allowed("projects", "POST"));
         Assert.False(ClientEndpoints.Allowed("workspace-sessions", "DELETE"));

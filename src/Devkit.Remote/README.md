@@ -77,6 +77,7 @@ The local session API uses these actions:
 - `POST /sessions/{sessionId}/interrupt` interrupts an active run.
 - `POST /sessions/{sessionId}/permission/{requestId}/reply` with `{"reply":"once"}`, `{"reply":"always"}`, or `{"reply":"reject"}` answers a permission request.
 - `POST /sessions/{sessionId}/question/{requestId}/reply` with `{"answer":{"fieldKey":"value"}}` submits a form. Multiselect fields use arrays of strings. Devkit Remote translates this to the OpenCode service version discovered on the host.
+- `POST /sessions/{sessionId}/question/{requestId}/reject` cancels a pending question form.
 
 The transcript renders CommonMark and GitHub-flavored Markdown in messages and compaction summaries, with raw HTML disabled. Tool arguments and results use a monospace font. The transcript follows new messages only while the operator is at the latest message; scrolling back into history preserves the reader's position. Tool calls, consecutive-call groups, and compaction summaries are collapsed by default. Individual calls inside a group remain independently collapsed.
 

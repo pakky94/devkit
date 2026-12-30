@@ -35,7 +35,19 @@ public sealed class RemoteSessionFormTests
         Assert.True(question.Fields[2].When);
     }
 
-    private sealed class FormHandler : HttpMessageHandler
+    [Fact]
+    public async Task Question_tool_fields_are_required_and_keep_native_order()
+    {
+        using var http = new HttpClient(new FormHandler(true)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        var snapshot = await new OpenCodeAdapter(http).ReadAsync("ses_example", TestContext.Current.CancellationToken);
+        var fields = Assert.Single(snapshot.Selected!.Requests).Fields!;
+        Assert.Equal(new[] { "q0", "q1" }, fields.Select(field => field.Key));
+        Assert.All(fields, field => Assert.True(field.Required));
+        Assert.True(fields[1].Multiple);
+        Assert.True(fields[1].Custom);
+    }
+
+    private sealed class FormHandler(bool questionTool = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -46,6 +58,7 @@ public sealed class RemoteSessionFormTests
                 "/api/session/ses_example" => """{"data":{"id":"ses_example","title":"Session","location":{"directory":"/tmp"},"outcome":"idle"}}""",
                 "/api/session/ses_example/message" => """{"data":[]}""",
                 "/api/session/ses_example/permission" => """{"data":[]}""",
+                "/api/session/ses_example/form" when questionTool => """{"data":[{"id":"frm_question","title":"Questions","metadata":{"kind":"question"},"fields":[{"key":"q0","type":"string","title":"First","options":[{"value":"One","label":"One"}],"custom":true},{"key":"q1","type":"multiselect","title":"Second","options":[{"value":"Two","label":"Two"}],"custom":true}]}]}""",
                 "/api/session/ses_example/form" => """{"data":[{"id":"frm_example","sessionID":"ses_example","title":"Choose deployment","fields":[{"key":"environment","type":"multiselect","title":"Environment","description":"Pick one or more targets","required":true,"custom":true,"options":[{"value":"test","label":"Test","description":"Temporary environment"},{"value":"prod","label":"Production"}]},{"key":"region","type":"string","title":"Region","description":"Where should it run?"},{"key":"conditional","type":"string","hidden":true,"when":[{"key":"environment","value":"test"}]}]}]}""",
                 _ => throw new InvalidOperationException($"Unexpected request path: {request.RequestUri}")
             };

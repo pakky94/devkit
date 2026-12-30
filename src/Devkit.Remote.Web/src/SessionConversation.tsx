@@ -217,9 +217,6 @@ export function AgentWindow({ session, sessionId, error, children = [], children
     }}>
       {messagesUnavailable && <div className="history-loader" role="alert">{messagesUnavailable}</div>}
       {(historyLoading || historyError) && <div className="history-loader">{historyLoading && <span role="status">Loading older messages…</span>}{historyError && <span role="alert">{historyError}</span>}</div>}
-      {detail.requests?.map(request => readOnly
-        ? <section className="action-request read-only-request" key={request.id}><span className="action-kind">{request.kind}</span><h3>{request.title}</h3><p>This request can only be answered from the parent session.</p></section>
-        : <RequestAction key={request.id} request={request} sessionId={detail.session.id} actionsDisabled={actionsDisabled} />)}
       {blocks.map(block => block.kind === 'message'
         ? <article className={`message ${block.message.role === 'user' ? 'from-user' : ''}`} key={block.message.id}>
           <div className="message-avatar">{block.message.role === 'user' ? 'Y' : 'O'}</div>
@@ -238,6 +235,9 @@ export function AgentWindow({ session, sessionId, error, children = [], children
               : <ToolCallGroup tools={block.tools} />}
           </div>
         </article>)}
+      {detail.requests?.map(request => readOnly
+        ? <section className="action-request read-only-request" key={request.id}><span className="action-kind">{request.kind}</span><h3>{request.title}</h3><p>This request can only be answered from the parent session.</p></section>
+        : <RequestAction key={request.id} request={request} sessionId={detail.session.id} actionsDisabled={actionsDisabled} />)}
     </div>
     {!readOnly && <SessionComposer session={detail.session} actionsDisabled={actionsDisabled}
       latestUsage={[...detail.messages].reverse().find(message => message.role === 'assistant' && message.usage)?.usage ?? undefined}
@@ -329,16 +329,34 @@ function ToolCallContent({ tool }: { tool: ToolInvocation }) {
 
 function RequestAction({ request, sessionId, actionsDisabled }: { request: InputRequest; sessionId: string; actionsDisabled: boolean }) {
   const [pending, setPending] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [answer, setAnswer] = useState<Record<string, string | number | boolean | string[]>>({});
+  const [activeQuestion, setActiveQuestion] = useState(0);
+  const tabsId = useId();
+  const requestRef = useRef<HTMLElement>(null);
+  const previousQuestion = useRef(activeQuestion);
   const fields = Array.isArray(request.fields) ? request.fields : [];
   const isQuestion = String(request.kind).toLowerCase().includes('question') || Array.isArray(request.fields);
-  const disabled = actionsDisabled || Boolean(pending);
+  const disabled = actionsDisabled || Boolean(pending) || submitted;
+  useLayoutEffect(() => {
+    if (previousQuestion.current === activeQuestion) return;
+    previousQuestion.current = activeQuestion;
+    const form = requestRef.current;
+    const viewport = form?.closest<HTMLElement>('.conversation-body');
+    if (!form || !viewport) return;
+    const formBounds = form.getBoundingClientRect();
+    const viewportBounds = viewport.getBoundingClientRect();
+    if (formBounds.height > viewport.clientHeight || formBounds.top < viewportBounds.top)
+      viewport.scrollTop += formBounds.top - viewportBounds.top;
+    else if (formBounds.bottom > viewportBounds.top + viewport.clientHeight)
+      viewport.scrollTop += formBounds.bottom - (viewportBounds.top + viewport.clientHeight);
+  }, [activeQuestion]);
   async function sendReply(reply: string, message?: string) {
     if (disabled) return;
     setPending(reply); setError('');
     const url = isQuestion
-      ? `${api}/sessions/${encodeURIComponent(sessionId)}/question/${encodeURIComponent(request.id)}/reply`
+      ? `${api}/sessions/${encodeURIComponent(sessionId)}/question/${encodeURIComponent(request.id)}/${reply === 'reject' ? 'reject' : 'reply'}`
       : `${api}/sessions/${encodeURIComponent(sessionId)}/permission/${encodeURIComponent(request.id)}/reply`;
     const body = isQuestion ? { answer } : { reply, ...(message ? { message } : {}) };
     try {
@@ -348,6 +366,7 @@ function RequestAction({ request, sessionId, actionsDisabled }: { request: Input
         try { const result = await response.json(); detail = result.message || result.error || ''; } catch {}
         throw new Error(detail || `Request failed (${response.status}).`);
       }
+      setSubmitted(true);
     } catch (failure) { setError(errorMessage(failure, 'Could not send this response.')); }
     finally { setPending(''); }
   }
@@ -357,7 +376,7 @@ function RequestAction({ request, sessionId, actionsDisabled }: { request: Input
     return field.required && (value === undefined || value === null || value === '' || Array.isArray(value) && value.length === 0);
   });
   const unsupportedField = fields.some(field => field.hidden || field.when);
-  return <section className="action-request">
+  return <section className="action-request" ref={requestRef}>
     <div className="action-request-title">
       <span className="request-mark">!</span>
       <div><span className="action-kind">{isQuestion ? 'QUESTION' : 'PERMISSION REQUEST'}</span><h3>{request.title || request.kind}</h3></div>
@@ -365,9 +384,36 @@ function RequestAction({ request, sessionId, actionsDisabled }: { request: Input
     {request.resources?.map((resource, index) => <p className="request-resource" key={index}>{resource}</p>)}
     {isQuestion ? <div className="question-inputs">
       {unsupportedField ? <p className="question-help" role="status">This form contains conditional or hidden fields that this client cannot safely answer yet.</p>
-        : fields.length ? fields.map((field, index) => <QuestionField key={field.key || index} field={field} value={answer[field.key]} disabled={disabled} onChange={value => setField(field.key, value)} />)
+        : fields.length ? <>
+          {fields.length > 1 && <div className="question-tabs" role="tablist" aria-label="Questions">
+            {fields.map((field, index) => <button key={field.key || index} type="button" role="tab" id={`${tabsId}-tab-${index}`}
+              aria-selected={index === activeQuestion} aria-controls={`${tabsId}-panel-${index}`} tabIndex={index === activeQuestion ? 0 : -1}
+              onClick={() => setActiveQuestion(index)}
+              onKeyDown={event => {
+                const next = event.key === 'ArrowRight' ? (index + 1) % fields.length
+                  : event.key === 'ArrowLeft' ? (index + fields.length - 1) % fields.length
+                    : event.key === 'Home' ? 0 : event.key === 'End' ? fields.length - 1 : null;
+                if (next === null) return;
+                event.preventDefault();
+                setActiveQuestion(next);
+                document.getElementById(`${tabsId}-tab-${next}`)?.focus();
+              }}>{field.title || `Question ${index + 1}`}</button>)}
+          </div>}
+          {fields.map((field, index) => <div key={field.key || index} hidden={fields.length > 1 && index !== activeQuestion}
+            role={fields.length > 1 ? 'tabpanel' : undefined} id={`${tabsId}-panel-${index}`}
+            aria-labelledby={fields.length > 1 ? `${tabsId}-tab-${index}` : undefined}>
+            <QuestionField field={field} value={answer[field.key]} disabled={disabled} onChange={value => setField(field.key, value)} />
+          </div>)}
+          {fields.length > 1 && <div className="question-navigation">
+            <button type="button" disabled={activeQuestion === 0} onClick={() => setActiveQuestion(index => index - 1)}>Previous</button>
+            <span>Question {activeQuestion + 1} of {fields.length}</span>
+            <button type="button" disabled={activeQuestion >= fields.length - 1} onClick={() => setActiveQuestion(index => index + 1)}>Next</button>
+          </div>}
+        </>
           : <p className="question-help">This question has no answer fields.</p>}
       {fields.length > 0 && !unsupportedField && <button className="request-submit" disabled={disabled || missingRequired} onClick={() => sendReply('answer')}>{pending ? 'Sending…' : 'Send answer'}</button>}
+      <button className="request-submit" disabled={disabled} onClick={() => sendReply('reject')}>{pending === 'reject' ? 'Rejecting…' : 'Reject question'}</button>
+      {submitted && <p role="status">Response sent. Waiting for the session to update…</p>}
     </div> : <div className="permission-actions">
       <button disabled={disabled} onClick={() => sendReply('once')}>{pending === 'once' ? 'Sending…' : 'Allow once'}</button>
       <button disabled={disabled} onClick={() => sendReply('always')}>{pending === 'always' ? 'Sending…' : 'Always allow'}</button>
