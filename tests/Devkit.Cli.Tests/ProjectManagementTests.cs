@@ -63,6 +63,10 @@ public sealed class ProjectManagementTests
         File.AppendAllText(instructions, suffix);
         var page = Path.Combine(workspace.Root, "knowledge", "README.md");
         File.WriteAllText(page, "# Project-owned knowledge\n");
+        var tickets = Directory.CreateDirectory(Path.Combine(workspace.Root, "knowledge", "tickets"));
+        var ticket = Path.Combine(tickets.FullName, "task.md");
+        const string task = "---\nstatus: open\n---\n# Project-owned ticket\n";
+        File.WriteAllText(ticket, task);
         var manifest = Path.Combine(workspace.Root, ".devkit", "project.json");
         var originalManifest = File.ReadAllText(manifest);
 
@@ -77,7 +81,9 @@ public sealed class ProjectManagementTests
         remove.AssertExitCode(0);
         Assert.Equal(prefix + suffix, File.ReadAllText(instructions));
         Assert.Equal("# Project-owned knowledge\n", File.ReadAllText(page));
+        Assert.Equal(task, File.ReadAllText(ticket));
         Assert.False(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "kb-guide", "SKILL.md")));
+        Assert.False(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "kb-to-tickets", "SKILL.md")));
         Assert.False(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "ponytail", "SKILL.md")));
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".opencode", "agents", "kb-manager.md")));
         Assert.Equal(["agent:kb-manager"], await ReadInstalledFeatures(workspace, workspace.Root));

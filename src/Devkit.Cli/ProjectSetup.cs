@@ -404,6 +404,9 @@ internal static partial class ProjectSetup
                     plan.Add(new Change(index, indexContent));
                 }
             }
+            var ticketGuide = FileTarget(root, $"{kb}/tickets/README.md");
+            if (!File.Exists(ticketGuide))
+                plan.Add(new Change(ticketGuide, ReadAsset("templates/kb/tickets/README.md")));
             if (configured is null)
                 plan.Add(new Change(FileTarget(root, KbSetting), kb + "\n"));
         }
@@ -694,6 +697,9 @@ internal static partial class ProjectSetup
         {
             assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-guide"), "skills/kb-guide/SKILL.md"));
             assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-grill"), "skills/kb-grill/SKILL.md"));
+            assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-to-tickets"), "skills/kb-to-tickets/SKILL.md"));
+            assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-wayfinder"), "skills/kb-wayfinder/SKILL.md"));
+            assets.Add(new Asset(HarnessSupport.SkillTarget(harness, "kb-handoff"), "skills/kb-handoff/SKILL.md"));
         }
         return assets.ToArray();
     }

@@ -52,11 +52,13 @@ public sealed class CliTests
         var preview = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--kb-dir", "project knowledge", "--dry-run");
         preview.AssertExitCode(0);
         Assert.Contains("Create project knowledge/README.md", preview.Output);
+        Assert.Contains("Create .agents/skills/kb-handoff/SKILL.md", preview.Output);
         Assert.Empty(Directory.EnumerateFileSystemEntries(workspace.Root));
 
         var install = await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb", "--kb-dir", "project knowledge");
         install.AssertExitCode(0);
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".devkit", "project.json")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".agents", "skills", "kb-handoff", "SKILL.md")));
         var kb = Path.Combine(workspace.Root, "project knowledge");
         File.WriteAllText(Path.Combine(kb, "retries.md"), "# Retries\nUse bounded Retries.\n");
         File.WriteAllText(Path.Combine(kb, "ignored.txt"), "bounded retries\n");
@@ -144,6 +146,12 @@ public sealed class CliTests
         Assert.Contains(".claude/skills/kb-guide/SKILL.md", File.ReadAllText(Path.Combine(workspace.Root, "CLAUDE.md")));
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "kb-guide", "SKILL.md")));
         Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-guide", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "kb-to-tickets", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-to-tickets", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "kb-wayfinder", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-wayfinder", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".claude", "skills", "kb-handoff", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, ".github", "skills", "kb-handoff", "SKILL.md")));
         var claudeAgent = File.ReadAllText(Path.Combine(workspace.Root, ".claude", "agents", "kb-manager.md"));
         Assert.Contains("name: kb-manager", claudeAgent);
         Assert.DoesNotContain("mode: primary", claudeAgent);

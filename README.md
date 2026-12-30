@@ -163,9 +163,9 @@ devkit init . --harness claude --harness copilot --kb --mcp officeimo --root .
 
 `--harness` accepts `opencode`, `claude`, or `copilot` and may be repeated. The selected set is saved in `.devkit/project.json`. Existing projects keep their saved set when no harness flags are supplied. When changing it from a script, name every currently selected harness with `--harness` to keep it or `--remove-harness` to remove it; otherwise init errors. For example, replace OpenCode with Copilot using `--harness copilot --remove-harness opencode`. Deselected harness setup is retained and reported as potentially unused by init and `devkit doctor`. `devkit features status` reports the saved harness set.
 
-Every selected feature is installed for each selected harness. Skills and agents use harness-compatible project locations; the KB feature also adds the instructions file read by that harness. `--kb` installs the `kb-guide` and `kb-grill` skills and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--agent kb-manager` installs the project agent for each selected harness. If Devkit already installed the OpenCode agent globally for this user, init skips only the project OpenCode copy and reports why. Omitting features from a scripted `init` leaves them installed. Separate KB repositories are not supported.
+Every selected feature is installed for each selected harness. Skills and agents use harness-compatible project locations; the KB feature also adds the instructions file read by that harness. `--kb` installs the `kb-guide`, `kb-grill`, `kb-to-tickets`, `kb-wayfinder`, and `kb-handoff` skills and creates the KB's `README.md` only if missing. The chosen directory is stored in `.devkit/kb-path`. `--agent kb-manager` installs the project agent for each selected harness. If Devkit already installed the OpenCode agent globally for this user, init skips only the project OpenCode copy and reports why. Omitting features from a scripted `init` leaves them installed. Separate KB repositories are not supported.
 
-After rebuilding the CLI, run `devkit init . --harness opencode --kb` to add `kb-grill` to an existing KB installation. Preview with `--dry-run`.
+After rebuilding the CLI, rerun `devkit init . --kb` to install newly shipped KB skills in an existing project. It reuses the saved harness selection; use `--harness` if the project doesn't have one yet. Preview with `--dry-run`.
 
 ### Install a bundle
 
@@ -233,12 +233,19 @@ The [`kb-guide` skill](toolkit/skills/kb-guide/SKILL.md) guides agents to read r
 
 For a new or changing requirement, ask your agent: “Use `kb-grill` to clarify how retries should work.” The skill checks the existing KB and code, asks focused questions in rounds, and writes the agreed rules to the KB after you review and confirm the edits.
 
+For work ready to plan, ask your agent: “Use `kb-to-tickets` to break this plan into tickets.” The agent proposes verifiable slices and writes the approved tickets under `<configured-kb>/tickets/`. KB setup seeds a `tickets/README.md` with an example and usage guidance if the file is missing. Edit status and blocker paths in each file's YAML front matter. `devkit kb tickets ready` lists open tickets whose blockers are done and reports invalid dependencies and cycles. See [Markdown tickets](kb/requirements/markdown-tickets.md) for the file format.
+
+For an effort that needs several sessions of planning, ask for `kb-wayfinder` to map out the decisions first. For example, `devkit kb tickets ready --under wayfinding/report-import` lists the ready tickets in that map while checking blockers in other folders. See [Wayfinding](kb/requirements/kb-wayfinder.md).
+
+To pass work to another session, ask your agent: “Use `kb-handoff` so the next session can finish verifying this ticket.” Give the returned temporary file path to the next session. You can also ask for copyable Markdown. See [Session handoff](kb/requirements/session-handoff.md).
+
 From anywhere inside the project:
 
 ```sh
 devkit kb path
 devkit kb search "retry policy"
 devkit kb validate
+devkit kb tickets ready
 ```
 
 Search is case-insensitive, reads Markdown directly, and prints project-relative paths and line numbers. No matches is a successful search with no output.

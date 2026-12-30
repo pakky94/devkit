@@ -33,6 +33,8 @@ try
         ["kb", "path"] => PrintKbPath(),
         ["kb", "search", var query] when !string.IsNullOrWhiteSpace(query) => Search(query),
         ["kb", "validate"] => KbLinkValidation.Run(),
+        ["kb", "tickets", "ready"] => KbTickets.ListReady(),
+        ["kb", "tickets", "ready", "--under", var subfolder] => KbTickets.ListReady(subfolder),
         [] or ["--help"] or ["-h"] => Usage(Console.Out, 0),
         _ => Usage(Console.Error, 2)
     };
@@ -74,6 +76,6 @@ static int Usage(TextWriter output, int exitCode)
 {
     output.WriteLine(ProjectSetup.Usage + "\n  " + ProjectSetup.ManagementUsage
         + "\n  " + GlobalAgents.InstallUsage + "\n  " + McpIntegrations.Usage
-        + "\n  devkit restore [--dry-run]\n  devkit remote pair\n  devkit update [--global] [--dry-run]\n  devkit doctor\n  devkit kb path\n  devkit kb search <query>\n  devkit kb validate");
+        + "\n  devkit restore [--dry-run]\n  devkit remote pair\n  devkit update [--global] [--dry-run]\n  devkit doctor\n  devkit kb path\n  devkit kb search <query>\n  devkit kb validate\n  devkit kb tickets ready [--under <subfolder>]");
     return exitCode;
 }

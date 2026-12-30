@@ -48,13 +48,18 @@ internal static class ProjectFiles
         if (!Directory.Exists(kb))
             throw new IOException($"KB directory '{relativeKb}' not found. Run devkit init at the checkout root.");
 
+        return EnumerateMarkdown(kb);
+    }
+
+    internal static IEnumerable<string> EnumerateMarkdown(string directory)
+    {
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
             AttributesToSkip = FileAttributes.ReparsePoint,
             IgnoreInaccessible = false
         };
-        return Directory.EnumerateFiles(kb, "*", options).Where(IsMarkdown);
+        return Directory.EnumerateFiles(directory, "*", options).Where(IsMarkdown);
     }
 
     internal static bool IsMarkdown(string path) =>

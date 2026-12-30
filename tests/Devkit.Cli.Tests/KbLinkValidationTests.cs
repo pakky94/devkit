@@ -55,6 +55,34 @@ public sealed class KbLinkValidationTests
     }
 
     [Fact]
+    public async Task IgnoresTicketFrontMatterButStillValidatesLinksInTheBody()
+    {
+        using var workspace = new CliWorkspace();
+        (await workspace.Run(workspace.Root, "init", "--harness", "opencode", "--kb")).AssertExitCode(0);
+        var tickets = Path.Combine(workspace.Root, "kb", "tickets");
+        File.WriteAllText(Path.Combine(tickets, "[report](notes).md"), "---\nstatus: done\n---\n# Report");
+        var ticket = Path.Combine(tickets, "review.md");
+        File.WriteAllText(ticket, """
+            ---
+            status: open
+            blocked_by: ["[report](notes).md"]
+            ---
+
+            # Review the report
+
+            [Body link](README.md#tickets)
+            """ + "\n");
+
+        (await workspace.Run(workspace.Root, "kb", "tickets", "ready")).AssertExitCode(0);
+        (await workspace.Run(workspace.Root, "kb", "validate")).AssertExitCode(0);
+
+        File.AppendAllText(ticket, "\n[Broken body link](missing.md)\n");
+        var broken = await workspace.Run(workspace.Root, "kb", "validate");
+        broken.AssertExitCode(1);
+        Assert.Equal("kb/tickets/review.md:10: missing.md: target not found.", broken.Error.TrimEnd());
+    }
+
+    [Fact]
     public async Task ReportsEveryBrokenLinkAtItsUseAndRejectsEscapingPaths()
     {
         using var workspace = new CliWorkspace();

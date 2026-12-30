@@ -14,6 +14,9 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Harness selection](requirements/harness-selection.md) | Per-project harness selection in init, feature availability, and retained setup after deselection. |
 | [Requirement discovery](requirements/requirement-discovery.md) | How `kb-grill` is installed and when interview answers become canonical requirements. |
 | [KB link validation](requirements/kb-link-validation.md) | What `devkit kb validate` checks and how it reports broken links. |
+| [Markdown tickets](requirements/markdown-tickets.md) | How KB projects break work into tickets, track blockers, and list ready work. |
+| [Wayfinding](requirements/kb-wayfinder.md) | How KB projects plan across sessions using a map of decision tickets. |
+| [Session handoff](requirements/session-handoff.md) | How to pass a work snapshot to another session. |
 | [Future-work backlog](requirements/future-work-backlog.md) | An optional lightweight convention for capturing and triaging future ideas. |
 | [Future-work items](backlog.md) | Ideas captured for possible future work. |
 | [Keep the KB in the project repository](decisions/keep-kb-in-project-repository.md) | Why project knowledge shares the code's review history and why the KB layout stays flexible. |

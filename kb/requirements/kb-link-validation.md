@@ -8,7 +8,7 @@ Maintainers, agents, and CI can run `devkit kb validate` from anywhere inside a 
 
 Validate inline Markdown links and reference-style links that resolve to a definition. Resolve relative paths from the source page's directory and paths beginning with `/` from the checkout root. Local files and directories may be anywhere inside that checkout. Resolve symbolic links before applying subsequent path components, and report links that leave the checkout at any step without following them. A path ending with `/` must resolve to a directory.
 
-Skip external URLs without making network requests. Ignore images, raw HTML, and link examples in code.
+Skip external URLs without making network requests. Ignore images, raw HTML, link examples in code, and YAML front matter. Ticket dependencies in YAML are checked by [`devkit kb tickets ready`](markdown-tickets.md#list-ready-work-without-changing-tickets).
 
 ## Check Markdown heading anchors
 

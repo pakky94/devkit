@@ -10,6 +10,7 @@ using static ProjectFiles;
 internal static class KbLinkValidation
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .UseYamlFrontMatter()
         .UsePipeTables()
         .UseAutoIdentifiers(AutoIdentifierOptions.GitHub)
         .UsePreciseSourceLocation()
@@ -61,7 +62,9 @@ internal static class KbLinkValidation
         return failures == 0 ? 0 : 1;
     }
 
-    private static MarkdownDocument Parse(string file)
+    private static MarkdownDocument Parse(string file) => Markdown.Parse(ReadMarkdownText(file), Pipeline);
+
+    internal static string ReadMarkdownText(string file)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -71,7 +74,7 @@ internal static class KbLinkValidation
             if ((status.Mode & FileTypeMask) != RegularFile)
                 throw new IOException("Markdown input is not a regular file.");
         }
-        return Markdown.Parse(File.ReadAllText(file), Pipeline);
+        return File.ReadAllText(file);
     }
 
     // The .NET runtime's Unix portability layer uses this layout across Unix platforms.
@@ -154,7 +157,7 @@ internal static class KbLinkValidation
             throw new IOException($"heading anchor '#{fragment}' not found.");
     }
 
-    private static (string Path, FileAttributes Attributes) ResolveTarget(string root, string baseDirectory, string relative)
+    internal static (string Path, FileAttributes Attributes) ResolveTarget(string root, string baseDirectory, string relative)
     {
         if (Path.IsPathRooted(relative))
             throw new IOException("target is outside the checkout.");
