@@ -9,6 +9,10 @@ tasks:
     desc: Test the standalone Devkit CLI
     cmds:
       - dotnet test Devkit.slnx
+  devkit:publish:
+    desc: Publish the Devkit CLI into the configured toolkit clone
+    cmds:
+      - dotnet publish src/Devkit.Cli/Devkit.csproj
   devkit:run:
     desc: Run the Devkit CLI
     cmds:

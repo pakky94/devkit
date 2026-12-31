@@ -286,6 +286,7 @@ The root `Taskfile.yml` provides convenient workflows for both products. Install
 ```sh
 task devkit:build
 task devkit:test
+task devkit:publish
 task devkit:run -- --help
 
 task remote:build
@@ -295,6 +296,8 @@ task remote:run:client
 ```
 
 `remote:run` and `remote:run:client` each build the browser app and start only the selected Remote process. The Remote platform workflow runs the shared build and test tasks on Linux, Windows, and macOS, plus explicit Windows x64 and macOS arm64 host builds.
+
+Use `task devkit:publish` after pulling changes to refresh the published CLI in `bin/devkit`, which is what the optional global launcher runs.
 
 ## Repository layout
 

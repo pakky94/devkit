@@ -20,6 +20,7 @@ The root `Taskfile.yml` provides these commands:
 |---|---|
 | `devkit:build` | Build the Devkit solution. |
 | `devkit:test` | Run the Devkit solution's CLI tests. |
+| `devkit:publish` | Publish the CLI to the configured `bin/devkit` directory used by the global launcher. |
 | `devkit:run` | Run the CLI and forward arguments passed to the task. |
 | `remote:build` | Build the Remote .NET solution and browser app. |
 | `remote:test` | Run the Remote .NET and web tests. |
