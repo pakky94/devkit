@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type SetStateAction } from 'react';
 import { api, errorMessage } from './api';
 import type { WorkspaceLayout } from './types';
-import { persistedWorkspaceLayout, removeImplicitSessionWindows, restoreWorkspaceDrafts } from './workspaceLayout';
+import { persistedWorkspaceLayout, removeImplicitSessionWindows, restoreBrowserTabs, restoreWorkspaceTools } from './workspaceLayout';
 
 const SAVE_DELAY_MS = 120;
 
 type Entry = {
   layout: WorkspaceLayout;
   persisted: WorkspaceLayout;
+  supportsFileTabs: boolean;
   saving: boolean;
   saveTimer?: ReturnType<typeof setTimeout>;
   saveError: string;
@@ -20,6 +21,7 @@ type LayoutView = {
   layout: WorkspaceLayout | null;
   loadError: string;
   saveError: string;
+  supportsFileTabs?: boolean;
 };
 
 export function useWorkspaceLayout(path: string | null) {
@@ -28,8 +30,8 @@ export function useWorkspaceLayout(path: string | null) {
   const [loadAttempt, retryLoad] = useState(0);
 
   function publish(path: string, entry: Entry) {
-    const { layout, saveError } = entry;
-    setView(current => current?.path === path ? { path, layout, loadError: '', saveError } : current);
+    const { layout, saveError, supportsFileTabs } = entry;
+    setView(current => current?.path === path ? { path, layout, loadError: '', saveError, supportsFileTabs } : current);
   }
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export function useWorkspaceLayout(path: string | null) {
     let active = true;
     const previous = entries.current.get(path);
     if (previous && (previous.saving || previous.saveTimer !== undefined || previous.saveError)) {
-      setView({ path, layout: previous.layout, loadError: '', saveError: previous.saveError });
+      setView({ path, layout: previous.layout, loadError: '', saveError: previous.saveError, supportsFileTabs: previous.supportsFileTabs });
       return;
     }
 
@@ -55,6 +57,7 @@ export function useWorkspaceLayout(path: string | null) {
     url.searchParams.set('workspacePath', path);
     void (async () => {
       let layout: WorkspaceLayout | null = null;
+      let supportsFileTabs = false;
       let loadError = '';
       try {
         const response = await fetch(url);
@@ -62,7 +65,9 @@ export function useWorkspaceLayout(path: string | null) {
           const detail = await response.json().catch(() => ({}));
           throw new Error(detail.error || `Workspace layout endpoint returned ${response.status}.`);
         }
-        layout = removeImplicitSessionWindows(await response.json() as WorkspaceLayout);
+        const { supportsFileTabs: advertised, ...saved } = await response.json() as WorkspaceLayout & { supportsFileTabs?: boolean };
+        supportsFileTabs = advertised === true;
+        layout = restoreWorkspaceTools(removeImplicitSessionWindows(saved));
       } catch (error) {
         loadError = errorMessage(error, 'Could not load this workspace layout.');
       }
@@ -74,7 +79,8 @@ export function useWorkspaceLayout(path: string | null) {
         return;
       }
       const entry = {
-        layout: restoreWorkspaceDrafts(layout, previous?.layout), persisted: layout, saving: false, saveError: '',
+        layout: restoreBrowserTabs(layout, previous?.layout, supportsFileTabs),
+        persisted: layout, supportsFileTabs, saving: false, saveError: '',
       };
       entries.current.set(path, entry);
       // A send may finish while the host layout is reloading. Apply its edits to the refreshed layout.
@@ -115,7 +121,7 @@ export function useWorkspaceLayout(path: string | null) {
     if (!next || next === entry.layout) return;
     entry.layout = next;
     publish(path, entry);
-    const persisted = persistedWorkspaceLayout(next, entry.persisted);
+    const persisted = persistedWorkspaceLayout(next, entry.persisted, entry.supportsFileTabs);
     if (JSON.stringify(persisted) === JSON.stringify(entry.persisted)) return;
     entry.persisted = persisted;
     clearTimeout(entry.saveTimer);
@@ -140,6 +146,7 @@ export function useWorkspaceLayout(path: string | null) {
   const selected = view?.path === path ? view : null;
   return {
     layout: selected?.layout ?? null, layoutError: selected?.loadError ?? '', saveError: selected?.saveError ?? '',
+    supportsFileTabs: selected?.supportsFileTabs,
     setLayout, retrySave, retryLoad: () => retryLoad(attempt => attempt + 1),
   };
 }

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { api, clientApi, clientMode, createWorkspaceDraftSession, errorMessage, requireSuccess, selectedHostId } from './api';
 import { Icon } from './components/Icon';
+import { SidebarResizeHandle, useSidebarWidth } from './components/SidebarResizeHandle';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
-import type { FileBrowserHandle } from './WorkspaceFileBrowser';
+import type { FileEditorHandle } from './WorkspaceFileEditor';
 import { ProjectsPage, type ProjectAction } from './ProjectsPage';
 import { ProjectDialog } from './ProjectDialog';
 import { WorktreeDialog, WorktreeSettingsDialog } from './WorktreeDialog';
@@ -22,7 +23,9 @@ export function App() {
 
 function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolean; selectedHostId: string | null }) {
   const [activeView, setActiveView] = useState<View>('sessions');
-  const fileBrowser = useRef<FileBrowserHandle>(null);
+  const fileBrowser = useRef<FileEditorHandle>(null);
+  const [navigationOpen, setNavigationOpen] = useState(true);
+  const [navigationWidth, setNavigationWidth] = useSidebarWidth('left');
   const [sidebarSessionsHost, setSidebarSessionsHost] = useState<HTMLDivElement | null>(null);
   const [showPairClient, setShowPairClient] = useState(false);
   const [selectedHostName, setSelectedHostName] = useState('Remote host');
@@ -45,9 +48,16 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
   }, [clientMode, selectedHostId]);
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar" aria-label="Workspace navigation">
-        <a className="brand" href="#" aria-label="Devkit Remote home"><span className="brand-mark">d<span>.</span></span><span className="brand-name">devkit<span>remote</span></span></a>
+    <div className={`app-shell${navigationOpen ? '' : ' navigation-collapsed'}`}
+      style={{ '--navigation-width': `${navigationWidth}px` } as CSSProperties}>
+      <aside className="sidebar" aria-label="Workspace navigation" id="workspace-navigation">
+        {navigationOpen && <SidebarResizeHandle side="left" label="Resize workspace navigation" controls="workspace-navigation" width={navigationWidth} onResize={setNavigationWidth} />}
+        <div className="sidebar-brand-row">
+          <a className="brand" href="#" aria-label="Devkit Remote home"><span className="brand-mark">d<span>.</span></span><span className="brand-name">devkit<span>remote</span></span></a>
+          <button type="button" className="sidebar-toggle navigation-toggle" aria-expanded={navigationOpen} aria-controls="workspace-navigation"
+            aria-label={`${navigationOpen ? 'Collapse' : 'Expand'} workspace navigation`} title={`${navigationOpen ? 'Collapse' : 'Expand'} workspace navigation`}
+            onClick={() => setNavigationOpen(open => !open)}><Icon name="sidebar-left" /></button>
+        </div>
         {clientMode
           ? <button className="host-card host-card-button" onClick={() => window.location.assign('/?client=1')} aria-label="Manage remote hosts">
               <span className={`host-dot ${selectedHostStatus}`} /><span className="host-card-copy"><strong>{selectedHostName}</strong><small>{selectedHostStatus === 'checking' ? 'Checking host…' : `${selectedHostStatus === 'online' ? 'Online' : 'Offline'} · Manage`}</small></span><span className="host-menu" aria-hidden="true">···</span>
@@ -66,7 +76,8 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
         {activeView === 'projects' && <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>Projects</strong></div><div className="top-actions"><span className="secure-label"><span />{clientMode ? selectedHostName : 'Local-only host'}</span></div></header>}
         <div className={`page-wrap ${activeView === 'sessions' ? 'conversation-page' : ''}`}>
           {activeView === 'projects' && <div className="welcome-row"><div><h1>Projects<span>.</span></h1><p className="subhead">Open a workspace or manage projects on this host.</p></div></div>}
-          <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} fileBrowser={fileBrowser} />
+           <Workspace activeView={activeView} setActiveView={setActiveView} sidebarSessionsHost={sidebarSessionsHost} fileBrowser={fileBrowser}
+             navigationOpen={navigationOpen} toggleNavigation={() => setNavigationOpen(open => !open)} />
           {activeView !== 'sessions' && <footer className="page-footer"><span>DEVKIT REMOTE <i>·</i> BUILT FOR YOUR WORKFLOW</span><span>Private by design <b>✳</b></span></footer>}
         </div>
       </main>
@@ -78,17 +89,19 @@ function RemoteWorkspaceApp({ clientMode, selectedHostId }: { clientMode: boolea
 function selectedFromUrl() { return new URLSearchParams(location.search).get('session'); }
 function workspaceFromUrl() { return new URLSearchParams(location.search).get('workspace'); }
 
-function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser }: {
+function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser, navigationOpen, toggleNavigation }: {
   activeView: View; setActiveView: (view: View) => void; sidebarSessionsHost: HTMLDivElement | null;
-  fileBrowser: RefObject<FileBrowserHandle | null>;
+  fileBrowser: RefObject<FileEditorHandle | null>;
+  navigationOpen: boolean; toggleNavigation: () => void;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(selectedFromUrl());
   const [workspacePath, setWorkspacePath] = useState<string | null>(workspaceFromUrl());
   const [connection, setConnection] = useState<ConnectionState>({ snapshot: null, message: 'Connecting to sessions…' });
   const [registeredProjects, setRegisteredProjects] = useState<{ items: ProjectTreeItem[] | null; message: string }>({ items: null, message: 'Loading projects…' });
-  const { layout, layoutError, saveError, setLayout, retryLoad, retrySave } = useWorkspaceLayout(workspacePath);
+  const { layout, layoutError, saveError, setLayout, retryLoad, retrySave, supportsFileTabs } = useWorkspaceLayout(workspacePath);
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [terminalCwd, setTerminalCwd] = useState<string | null>(null);
+  const [removingWorktrees, setRemovingWorktrees] = useState(() => new Set<string>());
   const refreshVersion = useRef(0);
   async function refreshRegisteredProjects() {
     const version = ++refreshVersion.current;
@@ -201,27 +214,39 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     void refreshRegisteredProjects();
     if (path) writeSelection(path);
   }
-  async function removeWorktree(project: ProjectTreeItem, path: string, deleteFolder: boolean) {
+  function removeWorktree(project: ProjectTreeItem, path: string, deleteFolder: boolean) {
+    if (removingWorktrees.has(path)) return;
     const action = deleteFolder
       ? 'Remove this linked worktree and permanently delete its folder and files?'
       : 'Remove this linked worktree from Git and keep its folder and files as ordinary files?';
     if (!window.confirm(`${action}\n\n${path}`)) return;
-    try {
-      const query = new URLSearchParams({ projectPath: project.path, worktreePath: path, deleteFolder: String(deleteFolder) });
-      await requireSuccess(await fetch(`${api}/worktrees?${query}`, { method: 'DELETE' }), 'Could not remove worktree');
-      await refreshRegisteredProjects();
-      if (workspacePath === path) {
-        const next = project.path;
-        const url = new URL(location.href);
-        url.searchParams.set('workspace', next);
-        url.searchParams.delete('session');
-        history.replaceState(null, '', url);
-        setWorkspacePath(next);
-        setSessionId(null);
+    async function remove() {
+      setRemovingWorktrees(current => new Set(current).add(path));
+      try {
+        const query = new URLSearchParams({ projectPath: project.path, worktreePath: path, deleteFolder: String(deleteFolder) });
+        await requireSuccess(await fetch(`${api}/worktrees?${query}`, { method: 'DELETE' }), 'Could not remove worktree');
+        await refreshRegisteredProjects();
+        if (workspaceFromUrl() === path) {
+          const next = project.path;
+          const url = new URL(location.href);
+          url.searchParams.set('workspace', next);
+          url.searchParams.delete('session');
+          history.replaceState(null, '', url);
+          setWorkspacePath(next);
+          setSessionId(null);
+        }
+      } catch (error) {
+        window.alert(errorMessage(error, 'Could not remove worktree.'));
+      } finally {
+        setRemovingWorktrees(current => {
+          const next = new Set(current);
+          next.delete(path);
+          return next;
+        });
       }
-    } catch (error) {
-      window.alert(errorMessage(error, 'Could not remove worktree.'));
     }
+    if (workspacePath === path && fileBrowser.current) fileBrowser.current.navigate(() => void remove());
+    else void remove();
   }
   const sessionListProps = {
     snapshot, connection, sessionId, projects: registeredProjects.items ?? [], workspacePath, onSelectWorkspace: selectWorkspace,
@@ -242,7 +267,12 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
         onReload={refreshRegisteredProjects} />
     </div>}
     {activeView === 'sessions' && <div className="conversation-workspace">
-      <div className="mobile-workspace-picker"><ProjectWorkspaceNav {...sessionListProps} /></div>
+       <div className="mobile-workspace-navigation">
+         <button type="button" className="outline-button" aria-expanded={navigationOpen} aria-controls="mobile-workspace-picker" onClick={toggleNavigation}>
+           <Icon name="sidebar-left" /> {navigationOpen ? 'Collapse' : 'Expand'} workspace navigation
+         </button>
+         <div id="mobile-workspace-picker" className="mobile-workspace-picker" hidden={!navigationOpen}><ProjectWorkspaceNav {...sessionListProps} /></div>
+       </div>
       {saveError && <p className="action-error" role="alert">{saveError} <button type="button" className="outline-button" onClick={retrySave}>Retry save</button></p>}
       {layoutError && <button type="button" className="outline-button" onClick={retryLoad}>Retry layout</button>}
       <WorkspaceWindows
@@ -264,6 +294,8 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
         onClearTerminal={setTerminalCwd}
         onCreateSession={createWorkspaceDraftSession}
         fileBrowser={fileBrowser}
+        supportsFileTabs={supportsFileTabs}
+        editorsLocked={workspacePath !== null && removingWorktrees.has(workspacePath)}
         canReviewChanges={registeredProjects.items?.find(project => project.workspaces.some(workspace => workspace.path === workspacePath))?.isGit !== false}
       />
     </div>}

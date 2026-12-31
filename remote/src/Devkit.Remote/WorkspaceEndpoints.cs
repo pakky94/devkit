@@ -214,7 +214,13 @@ internal static class WorkspaceEndpoints
     private static async Task<IResult> GetLayoutAsync(string? workspacePath, WorkspaceCatalog catalog, CancellationToken token)
     {
         var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
-        return path.Error ?? Results.Ok(catalog.GetLayout(path.Path!));
+        if (path.Error is not null) return path.Error;
+        var layout = catalog.GetLayout(path.Path!);
+        return Results.Ok(new
+        {
+            layout.Windows, layout.Panes, layout.ClosedSessionIds, layout.SplitDirection, layout.SplitRatio,
+            supportsFileTabs = true
+        });
     }
 
     private static async Task<IResult> SaveLayoutAsync(WorkspaceLayoutRequest request, WorkspaceCatalog catalog, CancellationToken token)
@@ -270,7 +276,10 @@ internal static class WorkspaceEndpoints
                 window.Kind is not ("session" or "terminal" or "files" or "changes") ||
                 window.Kind == "session" && string.IsNullOrWhiteSpace(window.SessionId) ||
                 window.Kind != "session" && window.SessionId is not null ||
-                window.Kind is ("files" or "changes") && (window.Id != window.Kind || window.ShellId is not null) ||
+                window.Kind is ("files" or "changes") && (window.ShellId is not null ||
+                    (window.FilePath is null ? window.Id != window.Kind : window.Id == window.Kind)) ||
+                window.FilePath is not null && (window.Kind is not ("files" or "changes") ||
+                    window.FilePath.Length is 0 or > 8192 || window.FilePath.Contains('\0')) ||
                 window.ShellId?.Length > 128 ||
                 window.Title?.Length > 300) ||
             request.Windows.Select(window => window.Id).Distinct(StringComparer.Ordinal).Count() != request.Windows.Length)

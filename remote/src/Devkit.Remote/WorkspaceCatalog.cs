@@ -146,7 +146,8 @@ internal sealed record WorkspaceWindowReference(
     string? SessionId,
     string? ShellId,
     string? Title,
-    bool ExplicitlyOpened = false);
+    bool ExplicitlyOpened = false,
+    string? FilePath = null);
 internal sealed record WorkspacePaneLayout(string Id, string[] WindowIds, string? ActiveWindowId);
 internal sealed record WorkspaceLayout(
     WorkspaceWindowReference[] Windows,

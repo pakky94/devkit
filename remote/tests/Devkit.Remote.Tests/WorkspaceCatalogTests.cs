@@ -18,8 +18,12 @@ public sealed class WorkspaceCatalogTests
             Assert.True(catalog.RegisterProject(projectPath));
             Assert.False(catalog.RegisterProject(projectPath));
             var layout = new WorkspaceLayout(
-                [new WorkspaceWindowReference("session:ses123", "session", "ses123", null, "Agent")],
-                [new WorkspacePaneLayout("pane-1", ["session:ses123"], "session:ses123")],
+                [
+                    new WorkspaceWindowReference("session:ses123", "session", "ses123", null, "Agent"),
+                    new WorkspaceWindowReference("files:example", "files", null, null, "sample.txt", FilePath: "docs/sample.txt"),
+                    new WorkspaceWindowReference("changes:example", "changes", null, null, "sample.txt", FilePath: "docs/sample.txt")
+                ],
+                [new WorkspacePaneLayout("pane-1", ["session:ses123", "files:example", "changes:example"], "changes:example")],
                 [],
                 null,
                 0.5);

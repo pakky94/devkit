@@ -1,5 +1,7 @@
 import type { SessionEntry, WorkspaceLayout, WorkspacePane, WorkspaceWindow } from './types';
 
+export const MAX_WORKSPACE_TABS = 64;
+
 export function createEmptyWorkspaceLayout(): WorkspaceLayout {
   return {
     windows: [],
@@ -14,6 +16,7 @@ export function openSessionInPane(layout: WorkspaceLayout, paneId: string, sessi
   const id = `session:${session.id}`;
   const existingPane = layout.panes.find(pane => pane.windowIds.includes(id));
   const existingWindow = layout.windows.find(window => window.id === id);
+  if (!existingWindow && layout.windows.length >= MAX_WORKSPACE_TABS) return layout;
   const window: WorkspaceWindow = existingWindow
     ? { ...existingWindow, explicitlyOpened: true }
     : {
@@ -48,32 +51,47 @@ export function removeImplicitSessionWindows(layout: WorkspaceLayout): Workspace
   return keepWorkspaceWindows(layout, windows);
 }
 
-export function persistedWorkspaceLayout(layout: WorkspaceLayout, previous: WorkspaceLayout): WorkspaceLayout {
-  if (!layout.windows.some(window => window.kind === 'draft')) return layout;
-  return keepWorkspaceWindows(layout, layout.windows.filter(window => window.kind !== 'draft'), previous);
+export function restoreWorkspaceTools(layout: WorkspaceLayout): WorkspaceLayout {
+  const activeIds = new Set(layout.panes.map(pane => pane.activeWindowId));
+  const tools = (['files', 'changes'] as const).map(kind => {
+    const tabs = layout.windows.filter(window => window.kind === kind && window.filePath);
+    return tabs.find(window => activeIds.has(window.id)) ?? tabs.at(-1);
+  });
+  return keepWorkspaceWindows(layout, layout.windows.filter(window =>
+    window.kind !== 'files' && window.kind !== 'changes' || tools.includes(window)));
 }
 
-export function restoreWorkspaceDrafts(layout: WorkspaceLayout, previous?: WorkspaceLayout): WorkspaceLayout {
-  const drafts = previous?.windows.filter(window => window.kind === 'draft');
-  if (!drafts?.length || !previous) return layout;
-  const draftIds = new Set(drafts.map(window => window.id));
+function isBrowserOnly(window: WorkspaceWindow, supportsFileTabs: boolean) {
+  return window.kind === 'draft' || !supportsFileTabs && (window.kind === 'files' || window.kind === 'changes');
+}
+
+export function persistedWorkspaceLayout(layout: WorkspaceLayout, previous: WorkspaceLayout, supportsFileTabs: boolean): WorkspaceLayout {
+  // A different browser can fill the host layout while this browser has a local draft.
+  const windows = layout.windows.filter(window => !isBrowserOnly(window, supportsFileTabs)).slice(0, MAX_WORKSPACE_TABS);
+  return windows.length === layout.windows.length ? layout : keepWorkspaceWindows(layout, windows, previous);
+}
+
+export function restoreBrowserTabs(layout: WorkspaceLayout, previous: WorkspaceLayout | undefined, supportsFileTabs: boolean): WorkspaceLayout {
+  const browserTabs = previous?.windows.filter(window => isBrowserOnly(window, supportsFileTabs));
+  if (!browserTabs?.length || !previous) return layout;
+  const browserTabIds = new Set(browserTabs.map(window => window.id));
   const panes = layout.panes.map((pane, index) => {
     const sources = previous.panes.filter(source => source.id === pane.id ||
       index === 0 && !layout.panes.some(target => target.id === source.id));
     const windowIds = [...pane.windowIds];
     let activeWindowId = pane.activeWindowId;
     for (const source of sources) {
-      // Reinsert local drafts by their next surviving tab. The saved order of real tabs is authoritative.
+      // Reinsert browser tabs by their next surviving tab, preserving the host's saved order.
       let next = windowIds.length;
       for (const id of [...source.windowIds].reverse()) {
-        if (draftIds.has(id)) windowIds.splice(next, 0, id);
+        if (browserTabIds.has(id)) windowIds.splice(next, 0, id);
         else if (windowIds.includes(id)) next = windowIds.indexOf(id);
       }
-      if (source.activeWindowId && draftIds.has(source.activeWindowId)) activeWindowId = source.activeWindowId;
+      if (source.activeWindowId && browserTabIds.has(source.activeWindowId)) activeWindowId = source.activeWindowId;
     }
     return { ...pane, windowIds, activeWindowId };
   });
-  return { ...layout, windows: [...layout.windows, ...drafts], panes };
+  return { ...layout, windows: [...layout.windows, ...browserTabs], panes };
 }
 
 function keepWorkspaceWindows(layout: WorkspaceLayout, windows: WorkspaceWindow[], previous?: WorkspaceLayout): WorkspaceLayout {
@@ -121,16 +139,21 @@ export function openTerminalInPane(layout: WorkspaceLayout, paneId: string, id: 
   return addWindowToPane(layout, paneId, window);
 }
 
-export function openWorkspaceTool(layout: WorkspaceLayout, paneId: string, kind: 'files' | 'changes'): WorkspaceLayout {
-  const existingPane = layout.panes.find(pane => pane.windowIds.includes(kind));
-  if (existingPane) return setActiveWindow(layout, existingPane.id, kind);
-  return addWindowToPane(layout, paneId, {
-    id: kind, kind, sessionId: null, shellId: null, title: kind === 'files' ? 'Files' : 'Changes',
-  });
+export function openWorkspaceFile(layout: WorkspaceLayout, paneId: string, kind: 'files' | 'changes', filePath: string, id: string): WorkspaceLayout {
+  const existing = layout.windows.find(window => window.kind === kind);
+  const existingPane = existing && layout.panes.find(pane => pane.windowIds.includes(existing.id));
+  const title = filePath.split('/').at(-1) ?? filePath;
+  if (!existing || !existingPane) return addWindowToPane(layout, paneId, { id, kind, filePath, title, sessionId: null, shellId: null });
+  const selected = setActiveWindow(layout, existingPane.id, existing.id);
+  if (existing.filePath === filePath) return selected;
+  return {
+    ...selected,
+    windows: selected.windows.map(window => window.id === existing.id ? { ...window, filePath, title } : window),
+  };
 }
 
 function addWindowToPane(layout: WorkspaceLayout, paneId: string, window: WorkspaceWindow): WorkspaceLayout {
-  if (!layout.panes.some(pane => pane.id === paneId)) return layout;
+  if (layout.windows.length >= MAX_WORKSPACE_TABS || !layout.panes.some(pane => pane.id === paneId)) return layout;
   return {
     ...layout,
     windows: [...layout.windows, window],

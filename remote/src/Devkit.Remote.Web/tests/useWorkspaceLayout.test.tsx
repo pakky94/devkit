@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkspaceLayout } from '../src/useWorkspaceLayout';
-import { createEmptyWorkspaceLayout, moveWorkspaceWindow, openDraftInPane, openSessionInPane, openWorkspaceTool, promoteDraft, resizeWorkspaceSplit } from '../src/workspaceLayout';
+import { createEmptyWorkspaceLayout, moveWorkspaceWindow, openDraftInPane, openSessionInPane, openWorkspaceFile, promoteDraft, resizeWorkspaceSplit } from '../src/workspaceLayout';
 import type { WorkspaceLayout } from '../src/types';
 
 afterEach(() => {
@@ -18,7 +18,7 @@ it('debounces edits for their original workspace and serializes saves across swi
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (init?.method !== 'PUT') {
       const path = new URL(String(input)).searchParams.get('workspacePath')!;
-      return Response.json(stored.get(path) ?? createEmptyWorkspaceLayout());
+      return Response.json({ ...(stored.get(path) ?? createEmptyWorkspaceLayout()), supportsFileTabs: true });
     }
 
     const layout = JSON.parse(String(init.body)) as WorkspaceLayout & { workspacePath: string };
@@ -32,7 +32,7 @@ it('debounces edits for their original workspace and serializes saves across swi
   expect(writes).toEqual([]);
 
   act(() => {
-    result.current.setLayout(current => openWorkspaceTool(current!, 'pane-1', 'files'));
+    result.current.setLayout(current => openWorkspaceFile(current!, 'pane-1', 'files', 'src/example.ts', 'file-tab'));
     result.current.setLayout(current => resizeWorkspaceSplit(current!, 0.55));
     result.current.setLayout(current => resizeWorkspaceSplit(current!, 0.6));
   });
@@ -43,51 +43,78 @@ it('debounces edits for their original workspace and serializes saves across swi
 
   rerender({ path: '/first' });
   act(() => {
-    result.current.setLayout(current => openWorkspaceTool(current!, 'pane-1', 'changes'));
-    result.current.setLayout(current => moveWorkspaceWindow(current!, 'changes', 'pane-1', 'files'));
+    result.current.setLayout(current => openWorkspaceFile(current!, 'pane-1', 'changes', 'src/example.ts', 'diff-tab'));
+    result.current.setLayout(current => moveWorkspaceWindow(current!, 'diff-tab', 'pane-1', 'file-tab'));
   });
   rerender({ path: '/second' });
   await waitFor(() => expect(result.current.layout?.windows).toEqual([]));
-  expect(writes.map(write => [write.workspacePath, write.panes[0]?.windowIds])).toEqual([['/first', ['files']]]);
+  expect(writes.map(write => [write.workspacePath, write.panes[0]?.windowIds])).toEqual([['/first', ['file-tab']]]);
   rerender({ path: '/first' });
-  expect(result.current.layout?.panes[0]?.windowIds).toEqual(['changes', 'files']);
+  expect(result.current.layout?.panes[0]?.windowIds).toEqual(['diff-tab', 'file-tab']);
   rerender({ path: '/second' });
 
   await act(async () => { releaseFirstWrite(); });
   await waitFor(() => expect(writes).toHaveLength(2));
   expect(writes.map(write => [write.workspacePath, write.panes[0]?.windowIds])).toEqual([
-    ['/first', ['files']],
-    ['/first', ['changes', 'files']],
+    ['/first', ['file-tab']],
+    ['/first', ['diff-tab', 'file-tab']],
   ]);
   expect(result.current.layout?.windows).toEqual([]);
   rerender({ path: '/first' });
-  await waitFor(() => expect(result.current.layout?.panes[0]?.windowIds).toEqual(['changes', 'files']));
+  await waitFor(() => expect(result.current.layout?.panes[0]?.windowIds).toEqual(['diff-tab', 'file-tab']));
+  expect(result.current.layout?.windows.map(window => window.filePath)).toEqual(['src/example.ts', 'src/example.ts']);
   expect(writes).toHaveLength(2);
 });
 
 it('keeps unsaved layout edits across selection changes and retries a failed PUT', async () => {
   let writes = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
-    if (init?.method !== 'PUT') return Response.json(createEmptyWorkspaceLayout());
+    if (init?.method !== 'PUT') return Response.json({ ...createEmptyWorkspaceLayout(), supportsFileTabs: true });
     writes++;
-    expect(JSON.parse(String(init.body)).panes[0].windowIds).toEqual(['files']);
+    expect(JSON.parse(String(init.body)).panes[0].windowIds).toEqual(['file-tab']);
     return writes === 1
       ? Response.json({ error: 'Storage unavailable.' }, { status: 503 })
       : new Response(null, { status: 204 });
   });
   const { result, rerender } = renderHook(({ path }) => useWorkspaceLayout(path), { initialProps: { path: '/first' } });
   await waitFor(() => expect(result.current.layout).toBeTruthy());
-  act(() => result.current.setLayout(current => openWorkspaceTool(current!, 'pane-1', 'files')));
+  act(() => result.current.setLayout(current => openWorkspaceFile(current!, 'pane-1', 'files', 'example.ts', 'file-tab')));
   rerender({ path: '/second' });
   await waitFor(() => expect(result.current.layout?.windows).toEqual([]));
   expect(result.current.saveError).toBe('');
 
   rerender({ path: '/first' });
-  expect(result.current.layout?.panes[0]?.windowIds).toEqual(['files']);
+  expect(result.current.layout?.panes[0]?.windowIds).toEqual(['file-tab']);
   await waitFor(() => expect(result.current.saveError).toContain('Storage unavailable.'));
   act(() => result.current.retrySave());
   await waitFor(() => expect(result.current.saveError).toBe(''));
   expect(writes).toBe(2);
+});
+
+it('keeps file tabs in the browser when the host only supports the old layout format', async () => {
+  const session = { id: 'ses_saved', directory: '/repo', title: 'Saved session', status: 'idle' };
+  let stored = createEmptyWorkspaceLayout();
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (init?.method !== 'PUT') return Response.json(new URL(String(input)).searchParams.get('workspacePath') === '/repo'
+      ? stored : createEmptyWorkspaceLayout());
+    const updated = JSON.parse(String(init.body)) as WorkspaceLayout;
+    if (updated.windows.some(window => window.filePath)) return Response.json({ error: 'Workspace layout is invalid.' }, { status: 400 });
+    stored = updated;
+    return new Response(null, { status: 204 });
+  });
+  const { result, rerender } = renderHook(({ path }) => useWorkspaceLayout(path), { initialProps: { path: '/repo' } });
+  await waitFor(() => expect(result.current.supportsFileTabs).toBe(false));
+  act(() => {
+    result.current.setLayout(current => openSessionInPane(current!, 'pane-1', session));
+    result.current.setLayout(current => openWorkspaceFile(current!, 'pane-1', 'files', 'example.ts', 'file-tab'));
+  });
+  await waitFor(() => expect(stored.panes[0]).toMatchObject({ windowIds: ['session:ses_saved'], activeWindowId: 'session:ses_saved' }));
+  expect(result.current.layout?.panes[0].activeWindowId).toBe('file-tab');
+  rerender({ path: '/other' });
+  await waitFor(() => expect(result.current.layout?.windows).toEqual([]));
+  rerender({ path: '/repo' });
+  await waitFor(() => expect(result.current.layout?.panes[0]).toMatchObject({ windowIds: ['session:ses_saved', 'file-tab'], activeWindowId: 'file-tab' }));
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
 });
 
 it('promotes a draft onto the fresh host layout if a send finishes during workspace reload', async () => {

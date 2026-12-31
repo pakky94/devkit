@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   closeWorkspaceWindow,
   createEmptyWorkspaceLayout,
+  MAX_WORKSPACE_TABS,
   mergeWorkspacePanes,
   moveWorkspaceWindow,
   removeImplicitSessionWindows,
+  openDraftInPane,
   openSessionInPane,
   openTerminalInPane,
-  openWorkspaceTool,
+  openWorkspaceFile,
+  persistedWorkspaceLayout,
+  promoteDraft,
+  restoreBrowserTabs,
+  restoreWorkspaceTools,
   splitWorkspace,
 } from '../src/workspaceLayout';
 import type { SessionEntry } from '../src/types';
@@ -119,16 +125,51 @@ describe('workspace layout operations', () => {
     expect(splitWorkspace(split, 'vertical')).toBe(split);
   });
 
-  it('reuses workspace tool tabs and lets them move between panes', () => {
+  it('reuses one editor and one diff tab without moving either to a new pane', () => {
     const split = splitWorkspace(createEmptyWorkspaceLayout(), 'horizontal');
-    let layout = openWorkspaceTool(split, 'pane-1', 'files');
-    layout = openWorkspaceTool(layout, 'pane-2', 'changes');
-    layout = moveWorkspaceWindow(layout, 'files', 'pane-2', 'changes');
-    layout = openWorkspaceTool(layout, 'pane-1', 'changes');
+    let layout = openWorkspaceFile(split, 'pane-1', 'files', 'a/file.ts', 'file-tab');
+    layout = openWorkspaceFile(layout, 'pane-2', 'changes', 'a/file.ts', 'diff-tab');
+    layout = openWorkspaceFile(layout, 'pane-2', 'files', 'b/file.ts', 'other-tab');
+    layout = moveWorkspaceWindow(layout, 'file-tab', 'pane-2', 'diff-tab');
+    layout = openWorkspaceFile(layout, 'pane-1', 'changes', 'c/file.ts', 'duplicate-tab');
 
-    expect(layout.windows.map(window => window.kind)).toEqual(['files', 'changes']);
+    expect(layout.windows.map(({ id, filePath }) => [id, filePath])).toEqual([['file-tab', 'b/file.ts'], ['diff-tab', 'c/file.ts']]);
     expect(layout.panes[0]?.windowIds).toEqual([]);
-    expect(layout.panes[1]?.windowIds).toEqual(['files', 'changes']);
-    expect(layout.panes[1]?.activeWindowId).toBe('changes');
+    expect(layout.panes[1]?.windowIds).toEqual(['file-tab', 'diff-tab']);
+    expect(layout.panes[1]?.activeWindowId).toBe('diff-tab');
+  });
+
+  it('prefers the active editor and the last opened diff when restoring a layout with duplicate tools', () => {
+    let layout = openWorkspaceFile(createEmptyWorkspaceLayout(), 'pane-1', 'files', 'a.ts', 'file-tab');
+    layout = openWorkspaceFile(layout, 'pane-1', 'changes', 'a.ts', 'diff-tab');
+    const [editor, diff] = layout.windows;
+    const restored = restoreWorkspaceTools({
+      ...layout,
+      windows: [...layout.windows, { ...editor, id: 'later-editor', filePath: 'b.ts' }, { ...diff, id: 'later-diff', filePath: 'b.ts' }],
+      panes: [{ id: 'pane-1', windowIds: ['file-tab', 'diff-tab', 'later-editor', 'later-diff'], activeWindowId: 'file-tab' }],
+    });
+    expect(restored.windows.map(window => window.id)).toEqual(['file-tab', 'later-diff']);
+    expect(restored.panes[0]).toMatchObject({ windowIds: ['file-tab', 'later-diff'], activeWindowId: 'file-tab' });
+  });
+
+  it('refuses a new tab at the host limit but still activates existing tabs', () => {
+    let layout = openWorkspaceFile(createEmptyWorkspaceLayout(), 'pane-1', 'files', '0.txt', 'file:0');
+    for (let index = 1; index < MAX_WORKSPACE_TABS; index++) {
+      layout = openTerminalInPane(layout, 'pane-1', `terminal:${index}`);
+    }
+    expect(openWorkspaceFile(layout, 'pane-1', 'changes', '0.txt', 'diff')).toBe(layout);
+    expect(openTerminalInPane(layout, 'pane-1', 'terminal')).toBe(layout);
+    expect(openSessionInPane(layout, 'pane-1', session)).toBe(layout);
+    const replaced = openWorkspaceFile(layout, 'pane-1', 'files', '1.txt', 'unused');
+    expect(replaced.panes[0].activeWindowId).toBe('file:0');
+    expect(replaced.windows[0].filePath).toBe('1.txt');
+    expect(replaced.windows).toHaveLength(MAX_WORKSPACE_TABS);
+
+    const draft = openDraftInPane(createEmptyWorkspaceLayout(), 'pane-1', 'draft');
+    const promoted = promoteDraft(restoreBrowserTabs(layout, draft, true), 'draft', session);
+    expect(promoted.windows).toHaveLength(MAX_WORKSPACE_TABS + 1);
+    expect(persistedWorkspaceLayout(promoted, layout, true)).toEqual(layout);
+    const withRoom = closeWorkspaceWindow(promoted, 'file:0');
+    expect(persistedWorkspaceLayout(withRoom, layout, true).windows.at(-1)?.sessionId).toBe(session.id);
   });
 });

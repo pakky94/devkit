@@ -171,6 +171,7 @@ export interface ConnectionState {
 }
 
 export interface WorkspaceWindow {
+  filePath?: string | null;
   id: string;
   kind: 'session' | 'draft' | 'terminal' | 'files' | 'changes';
   sessionId: string | null;

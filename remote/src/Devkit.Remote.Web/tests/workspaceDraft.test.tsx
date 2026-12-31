@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { expect, it, vi } from 'vitest';
 import { WorkspaceWindows } from '../src/WorkspaceWindows';
 import { createWorkspaceDraftSession } from '../src/api';
-import type { FileBrowserHandle } from '../src/WorkspaceFileBrowser';
+import type { FileEditorHandle } from '../src/WorkspaceFileEditor';
 import { useWorkspaceLayout } from '../src/useWorkspaceLayout';
 import { createEmptyWorkspaceLayout, openSessionInPane } from '../src/workspaceLayout';
 
@@ -23,6 +23,8 @@ it.each([false, true])('keeps drafts local and resolves a lost send acknowledgem
       if (init?.method !== 'PUT') return Response.json(url.searchParams.get('workspacePath') === '/repo'
         ? savedLayout : createEmptyWorkspaceLayout());
       writes.push(JSON.parse(String(init.body)));
+    } else if (url.pathname.endsWith('/workspace-files')) {
+      return Response.json({ entries: [] });
     } else if (url.pathname.endsWith('/workspace-composer-options')) {
       expect(url.searchParams.get('workspacePath')).toBe('/repo');
       return Response.json({
@@ -49,7 +51,7 @@ it.each([false, true])('keeps drafts local and resolves a lost send acknowledgem
 
   function Workspace({ path }: { path: string }) {
     const { layout, layoutError, setLayout } = useWorkspaceLayout(path);
-    const fileBrowser = useRef<FileBrowserHandle>(null);
+    const fileBrowser = useRef<FileEditorHandle>(null);
     return <WorkspaceWindows workspacePath={path} layout={layout} layoutError={layoutError} setLayout={setLayout}
       connection={{ snapshot: null, message: '' }} sessions={[]} selectedSessionId={null} onOpenSession={opened}
       terminalCwd={null} onClearTerminal={() => {}} onCreateSession={create} fileBrowser={fileBrowser}

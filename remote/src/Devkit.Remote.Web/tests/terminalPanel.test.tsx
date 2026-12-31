@@ -42,7 +42,7 @@ import TerminalPanel from '../src/TerminalPanel';
 import { WorkspaceWindows } from '../src/WorkspaceWindows';
 import { createEmptyWorkspaceLayout, openTerminalInPane } from '../src/workspaceLayout';
 import type { WorkspaceLayout } from '../src/types';
-import type { FileBrowserHandle } from '../src/WorkspaceFileBrowser';
+import type { FileEditorHandle } from '../src/WorkspaceFileEditor';
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -120,7 +120,7 @@ describe('terminal input readiness', () => {
 
     function Workspace() {
       const [layout, setLayout] = useState<WorkspaceLayout | null>(initialLayout);
-      const fileBrowser = useRef<FileBrowserHandle>(null);
+      const fileBrowser = useRef<FileEditorHandle>(null);
       return <WorkspaceWindows layout={layout} setLayout={setLayout}
         workspacePath="/repo" connection={{ snapshot: null, message: '' }} sessions={[]}
         layoutError="" selectedSessionId={null} onOpenSession={vi.fn()} terminalCwd={null}
