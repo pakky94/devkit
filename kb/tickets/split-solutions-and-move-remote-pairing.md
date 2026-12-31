@@ -1,5 +1,5 @@
 ---
-status: open
+status: done
 created: 2026-12-31
 updated: 2026-12-31
 ---
@@ -12,7 +12,7 @@ See the [build requirements](../requirements/build-and-development.md#build-devk
 
 ## Acceptance criteria
 
-- [ ] From a clean checkout with the .NET SDK and no Go Task, Node.js, or npm, running `dotnet build` and `dotnet test` at the repository root builds the CLI and launcher and runs the CLI tests without building Remote. The existing CLI publish and launcher install commands still work.
-- [ ] The Remote host, local client agent, web app, and tests are under `remote/`. `dotnet build remote/Devkit.Remote.slnx` builds the Remote .NET projects without invoking npm, and `dotnet test remote/Devkit.Remote.slnx` runs their .NET tests. Devkit projects have no references to Remote projects.
-- [ ] With a pairing-enabled Remote host running locally, `dotnet run --project remote/src/Devkit.Remote -- pair` prints the pairing code and fingerprint. The host UI can still issue pairing codes, and the standalone Devkit CLI no longer exposes `devkit remote pair`.
-- [ ] Usage docs, KB architecture links, and existing workflow paths match the new layout.
+- [x] From a clean checkout with the .NET SDK and no Go Task, Node.js, or npm, running `dotnet build` and `dotnet test` at the repository root builds the CLI and launcher and runs the CLI tests without building Remote. The existing CLI publish and launcher install commands still work.
+- [x] The Remote host, local client agent, web app, and tests are under `remote/`. `dotnet build remote/Devkit.Remote.slnx` builds the Remote .NET projects without invoking npm, and `dotnet test remote/Devkit.Remote.slnx` runs their .NET tests. Devkit projects have no references to Remote projects.
+- [x] With a pairing-enabled Remote host running locally, `dotnet run --project remote/src/Devkit.Remote -- pair` prints the pairing code and fingerprint. The host UI can still issue pairing codes, and the standalone Devkit CLI no longer exposes `devkit remote pair`.
+- [x] Usage docs, KB architecture links, and existing workflow paths match the new layout.

@@ -1,0 +1,43 @@
+version: '3'
+
+tasks:
+  devkit:build:
+    desc: Build the standalone Devkit solution
+    cmds:
+      - dotnet build Devkit.slnx
+  devkit:test:
+    desc: Test the standalone Devkit CLI
+    cmds:
+      - dotnet test Devkit.slnx
+  devkit:run:
+    desc: Run the Devkit CLI
+    cmds:
+      - dotnet run --project src/Devkit.Cli -- {{.CLI_ARGS}}
+  remote:web:install:
+    internal: true
+    cmds:
+      - npm --prefix remote/src/Devkit.Remote.Web ci
+  remote:build:
+    desc: Build Remote .NET projects and browser app
+    cmds:
+      - dotnet build remote/Devkit.Remote.slnx
+      - task: remote:web:install
+      - npm --prefix remote/src/Devkit.Remote.Web run build
+  remote:test:
+    desc: Test Remote .NET projects and browser app
+    cmds:
+      - dotnet test remote/Devkit.Remote.slnx
+      - task: remote:web:install
+      - npm --prefix remote/src/Devkit.Remote.Web test
+  remote:run:
+    desc: Build the browser app and run the Remote host
+    cmds:
+      - task: remote:web:install
+      - npm --prefix remote/src/Devkit.Remote.Web run build
+      - dotnet run --project remote/src/Devkit.Remote
+  remote:run:client:
+    desc: Build the browser app and run the Remote client
+    cmds:
+      - task: remote:web:install
+      - npm --prefix remote/src/Devkit.Remote.Web run build
+      - dotnet run --project remote/src/Devkit.Remote.Client

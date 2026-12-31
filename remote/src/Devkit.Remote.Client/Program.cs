@@ -4,7 +4,7 @@ using Devkit.Remote.Client;
 var configuredWebRoot = Environment.GetEnvironmentVariable("DEVKIT_REMOTE_CLIENT_WEB_ROOT");
 var webRootCandidates = new[]
 {
-    Path.Combine(Directory.GetCurrentDirectory(), "src", "Devkit.Remote.Web", "dist"),
+    Path.Combine(Directory.GetCurrentDirectory(), "remote", "src", "Devkit.Remote.Web", "dist"),
     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Devkit.Remote.Web", "dist"))
 };
 var webRoot = configuredWebRoot is not null

@@ -33,7 +33,7 @@ The shell endpoint is a separate same-origin WebSocket and uses the `PtySharp` P
 
 On Windows, the child uses the pseudoconsole's standard handles even if the host runs with redirected input or output. This keeps interactive shell I/O on the terminal socket when the host runs under a launcher or test runner.
 
-The [OpenCode adapter](../../src/Devkit.Remote/OpenCodeAdapter.cs) starts transcript reads at 30 messages and retries smaller pages on its 8 MiB body limit. OpenCode V2 message cursors encode the boundary and direction separately from the page size; the adapter forwards them unchanged and returns the successful page's next cursor. One message gets 9 MiB to allow OpenCode's response envelope around a prompt near the 8 MiB request limit.
+The [OpenCode adapter](../../remote/src/Devkit.Remote/OpenCodeAdapter.cs) starts transcript reads at 30 messages and retries smaller pages on its 8 MiB body limit. OpenCode V2 message cursors encode the boundary and direction separately from the page size; the adapter forwards them unchanged and returns the successful page's next cursor. One message gets 9 MiB to allow OpenCode's response envelope around a prompt near the 8 MiB request limit.
 
 The browser keeps one live page as it rolls forward. When a smaller page is exactly the end of the prior page, the browser can still show that page's prefix. While the operator is reading fetched history, an overlapping live roll keeps the evicted messages with that history and leaves its cursor and viewport in place. Returning to the latest messages releases that retained history. If a disjoint live page leaves a gap behind it, paging restarts from the new boundary rather than joining disconnected ranges.
 

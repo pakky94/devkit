@@ -18,9 +18,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
-      - run: dotnet test Devkit.slnx
-      - run: npm --prefix src/Devkit.Remote.Web ci
-      - run: npm --prefix src/Devkit.Remote.Web test
-      - run: npm --prefix src/Devkit.Remote.Web run build
-      - run: dotnet build src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=win-x64
-      - run: dotnet build src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=osx-arm64
+      - uses: go-task/setup-task@v1
+      - run: task devkit:test
+      - run: task remote:test
+      - run: task remote:build
+      - run: dotnet build remote/src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=win-x64
+      - run: dotnet build remote/src/Devkit.Remote/Devkit.Remote.csproj -p:RuntimeIdentifier=osx-arm64

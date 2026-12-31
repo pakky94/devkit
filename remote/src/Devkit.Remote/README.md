@@ -5,10 +5,10 @@ The host provides a browser workspace for its local OpenCode V2 service. It can 
 Build the browser client with a current Node.js LTS and npm, then run the host from the repository root with the .NET 10 ASP.NET Core runtime installed:
 
 ```sh
-npm --prefix src/Devkit.Remote.Web ci
-npm --prefix src/Devkit.Remote.Web test
-npm --prefix src/Devkit.Remote.Web run build
-dotnet run --project src/Devkit.Remote
+npm --prefix remote/src/Devkit.Remote.Web ci
+npm --prefix remote/src/Devkit.Remote.Web test
+npm --prefix remote/src/Devkit.Remote.Web run build
+dotnet run --project remote/src/Devkit.Remote
 ```
 
 Open `http://localhost:5074`. No browser sign-in is required for local access.
@@ -21,12 +21,12 @@ For a standalone OpenCode instance, set `DEVKIT_REMOTE_OPENCODE_URL` to its loop
 
 The optional direct TLS listener is configured with `DEVKIT_REMOTE_TLS_BIND_ADDRESS`, `DEVKIT_REMOTE_TLS_CERTIFICATE_PATH` (a PKCS#12 certificate), and optionally `DEVKIT_REMOTE_TLS_CERTIFICATE_PASSWORD` and `DEVKIT_REMOTE_TLS_PORT` (default `5075`). If TLS settings are omitted, only the loopback HTTP listener is available. Do not bind the unauthenticated HTTP listener to a network interface.
 
-On the host, open `http://localhost:5074`, click **Pair client**, and generate a five-minute, single-use enrollment code. The dialog also shows the host TLS certificate's SHA-256 fingerprint. The host operator can alternatively run `devkit remote pair`.
+On the host, open `http://localhost:5074`, click **Pair client**, and generate a five-minute, single-use enrollment code. The dialog also shows the host TLS certificate's SHA-256 fingerprint. The host operator can alternatively run `dotnet run --project remote/src/Devkit.Remote -- pair` from the repository root. This subcommand contacts the running local host. The standalone Devkit CLI does not expose pairing.
 
 On the laptop running the client agent, start it from the repository root:
 
 ```sh
-dotnet run --project src/Devkit.Remote.Client
+dotnet run --project remote/src/Devkit.Remote.Client
 ```
 
 Open `http://localhost:5076`. Enter the remote host's HTTPS origin, one-time code, and certificate fingerprint in **Pair a remote host**. The client pins the entered certificate fingerprint and enrolls an ECDSA client certificate over TLS. Its private key is imported with persistent-key storage and saved in the OS current-user personal (`CurrentUser/My`) certificate store. The Linux, Windows, and macOS native-store test runs are defined in `.github/workflows/remote-platforms.yml`; until those hosted runs complete successfully, verify pairing on the target OS before relying on it.

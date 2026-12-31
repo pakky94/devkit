@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 
-internal static class RemotePairing
+namespace Devkit.Remote;
+
+internal static class PairingCommand
 {
     internal static async Task<int> IssueCodeAsync()
     {
@@ -14,7 +16,7 @@ internal static class RemotePairing
             using var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)
             {
-                Console.Error.WriteLine($"devkit remote pair: Devkit Remote returned HTTP {(int)response.StatusCode}.");
+                Console.Error.WriteLine($"Devkit Remote pair: host returned HTTP {(int)response.StatusCode}.");
                 return 1;
             }
 
@@ -22,7 +24,7 @@ internal static class RemotePairing
             if (pairing is null || string.IsNullOrWhiteSpace(pairing.Code) ||
                 string.IsNullOrWhiteSpace(pairing.HostFingerprint))
             {
-                Console.Error.WriteLine("devkit remote pair: Devkit Remote is not configured for TLS pairing.");
+                Console.Error.WriteLine("Devkit Remote is not configured for TLS pairing.");
                 return 1;
             }
 
@@ -33,12 +35,12 @@ internal static class RemotePairing
         }
         catch (HttpRequestException)
         {
-            Console.Error.WriteLine("devkit remote pair: Could not reach Devkit Remote on the local host.");
+            Console.Error.WriteLine("Could not reach Devkit Remote on the local host.");
             return 1;
         }
         catch (TaskCanceledException)
         {
-            Console.Error.WriteLine("devkit remote pair: Request to Devkit Remote timed out.");
+            Console.Error.WriteLine("Request to Devkit Remote timed out.");
             return 1;
         }
     }

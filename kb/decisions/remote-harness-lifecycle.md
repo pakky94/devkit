@@ -21,4 +21,4 @@ The Remote host can start and serve non-harness features while OpenCode is stopp
 
 For composer suggestions, using the provider's catalog instead of scanning configuration files lets the harness apply its own discovery and precedence rules in the session's checkout. Keeping invocation behind the same boundary avoids exposing one harness's command and skill API to the browser. A provider without a catalog can still accept ordinary prompts.
 
-See the [remote companion requirements](../requirements/remote-companion.md) and [host connection handler](../../src/Devkit.Remote/OpenCodeConnectionHandler.cs).
+See the [remote companion requirements](../requirements/remote-companion.md) and [host connection handler](../../remote/src/Devkit.Remote/OpenCodeConnectionHandler.cs).

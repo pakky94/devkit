@@ -1,6 +1,6 @@
 # Split the Devkit and Remote solutions
 
-**Status:** Accepted; implementation pending.
+**Status:** Accepted and implemented.
 
 ## Context
 

@@ -32,7 +32,7 @@ On the first send, Remote creates an OpenCode V2 session in that exact workspace
 
 The host persists each workspace's open tab references, tab order, active tab, and split-pane layout across browser restarts and serves the same saved layout to another browser on that host. Persisted terminal tabs reattach when their shell still exists; terminal processes do not survive a host restart.
 
-Switching workspaces does not discard tab and pane edits awaiting a host save. Rapid edits to the same layout are saved together. Restoring a layout does not write it back. If a save fails, the browser keeps the edited layout and offers a retry. See the [layout persistence tests](../../src/Devkit.Remote.Web/tests/useWorkspaceLayout.test.tsx).
+Switching workspaces does not discard tab and pane edits awaiting a host save. Rapid edits to the same layout are saved together. Restoring a layout does not write it back. If a save fails, the browser keeps the edited layout and offers a retry. See the [layout persistence tests](../../remote/src/Devkit.Remote.Web/tests/useWorkspaceLayout.test.tsx).
 
 The conversation view avoids repeating global and workspace headings already represented in the sidebar and active window. Tabs can be reordered within a pane or dragged between split panes; the saved tab order and pane assignment persist with the workspace layout. Split and pane-resize controls live with the workspace tabs.
 
@@ -68,11 +68,11 @@ The conversation composer places Send next to the prompt and groups the model, a
 
 Assistant tool calls are shown inline in collapsed-by-default details with their status, input, and available text output. Consecutive tool calls are grouped into a single collapsed disclosure until a user or assistant text message separates them; each call inside the group is also collapsed by default. Compaction summaries are also collapsed by default and can be expanded to read the summary.
 
-**Scenario:** Given the operator is at the latest message, when a new message arrives, the transcript follows it. Given the operator has scrolled into earlier history, when a new message arrives, their scroll position stays put. See the [transcript behavior tests](../../src/Devkit.Remote.Web/tests/sessionConversation.test.tsx) for verification.
+**Scenario:** Given the operator is at the latest message, when a new message arrives, the transcript follows it. Given the operator has scrolled into earlier history, when a new message arrives, their scroll position stays put. See the [transcript behavior tests](../../remote/src/Devkit.Remote.Web/tests/sessionConversation.test.tsx) for verification.
 
 The prompt request has an 8 MiB limit, including the JSON and encoded attachments. If it exceeds that limit, the composer keeps the draft and asks the operator to remove or resize attachments.
 
-The transcript can use smaller pages for attachment-heavy history. Older pages start from the previous page's boundary even when the page size changes. If a single OpenCode message exceeds the transcript limit, the browser reports it and keeps live session controls available. See the [session history tests](../../tests/Devkit.Remote.Tests/RemoteSessionHistoryTests.cs).
+The transcript can use smaller pages for attachment-heavy history. Older pages start from the previous page's boundary even when the page size changes. If a single OpenCode message exceeds the transcript limit, the browser reports it and keeps live session controls available. See the [session history tests](../../remote/tests/Devkit.Remote.Tests/RemoteSessionHistoryTests.cs).
 
 The companion does not start or discover a harness service just because its host starts. On the first operation that needs OpenCode (including loading a session's model and agent choices or creating a session), it connects to the configured OpenCode service or discovers the managed service. When run as the user who owns the managed service, it starts that service if stopped, waits for it to become ready, then authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
 

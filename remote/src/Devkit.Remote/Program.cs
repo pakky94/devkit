@@ -4,10 +4,13 @@ using System.Security.Cryptography.X509Certificates;
 using Devkit.Remote;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
+if (args is ["pair"])
+    return await PairingCommand.IssueCodeAsync();
+
 var configuredWebRoot = Environment.GetEnvironmentVariable("DEVKIT_REMOTE_WEB_ROOT");
 var webRootCandidates = new[]
 {
-    Path.Combine(Directory.GetCurrentDirectory(), "src", "Devkit.Remote.Web", "dist"),
+    Path.Combine(Directory.GetCurrentDirectory(), "remote", "src", "Devkit.Remote.Web", "dist"),
     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Devkit.Remote.Web", "dist"))
 };
 var webRoot = configuredWebRoot is not null

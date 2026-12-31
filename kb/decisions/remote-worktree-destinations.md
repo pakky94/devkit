@@ -18,4 +18,4 @@ Use one configurable worktree base on the Remote host, defaulting to `~/.devkit/
 
 See [Create a worktree from a branch](../requirements/remote-companion.md#create-a-worktree-from-a-branch) for the agreed behavior.
 
-The [host endpoints](../../src/Devkit.Remote/WorktreeCreation.cs) resolve branch choices and calculate the destination. The host checks that the preview still matches before invoking Git. The [workspace catalog](../../src/Devkit.Remote/WorkspaceCatalog.cs) persists the optional base override alongside the host's other workspace settings.
+The [host endpoints](../../remote/src/Devkit.Remote/WorktreeCreation.cs) resolve branch choices and calculate the destination. The host checks that the preview still matches before invoking Git. The [workspace catalog](../../remote/src/Devkit.Remote/WorkspaceCatalog.cs) persists the optional base override alongside the host's other workspace settings.
