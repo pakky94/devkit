@@ -51,11 +51,16 @@ public sealed class RemoteSessionComposerTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
     }
 
-    [Fact]
-    public async Task Composer_options_are_loaded_for_the_session_directory_and_hide_non_primary_agents()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Composer_options_retry_empty_catalogs_for_the_session_directory(bool modelsCold, bool agentsCold)
     {
         var requests = new List<string>();
-        using var http = new HttpClient(new ComposerHandler(requests)) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        using var http = new HttpClient(new ComposerHandler(requests, modelsCold, agentsCold))
+            { BaseAddress = new Uri("http://127.0.0.1:49374") };
         var adapter = new OpenCodeAdapter(http);
 
         var options = await adapter.ReadComposerOptionsAsync("ses_example", TestContext.Current.CancellationToken);
@@ -68,8 +73,8 @@ public sealed class RemoteSessionComposerTests
         Assert.Equal(["build", "plan"], options.Agents.Select(agent => agent.Id));
         Assert.Equal(new ModelSelection("openai/gpt-test", "openai"), options.DefaultModel);
         Assert.Equal("plan", options.DefaultAgent);
-        Assert.Contains("/api/model?location%5Bdirectory%5D=%2Frepo", requests);
-        Assert.Contains("/api/agent?location%5Bdirectory%5D=%2Frepo", requests);
+        Assert.Equal(modelsCold ? 2 : 1, requests.Count(path => path == "/api/model?location%5Bdirectory%5D=%2Frepo"));
+        Assert.Equal(agentsCold ? 2 : 1, requests.Count(path => path == "/api/agent?location%5Bdirectory%5D=%2Frepo"));
         Assert.Contains("/api/model/default?location%5Bdirectory%5D=%2Frepo", requests);
         Assert.Contains("/api/config?location%5Bdirectory%5D=%2Frepo", requests);
     }
@@ -195,8 +200,11 @@ public sealed class RemoteSessionComposerTests
             Assert.Equal(variant, actualVariant.GetString());
     }
 
-    private sealed class ComposerHandler(List<string> requests) : HttpMessageHandler
+    private sealed class ComposerHandler(List<string> requests, bool modelsCold = false, bool agentsCold = false) : HttpMessageHandler
     {
+        private int modelRequests;
+        private int agentRequests;
+
         internal string? ModelSwitchBody { get; private set; }
         internal string? PromptBody { get; private set; }
         internal string? CommandBody { get; private set; }
@@ -205,7 +213,7 @@ public sealed class RemoteSessionComposerTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
-            requests.Add(uri.PathAndQuery);
+            lock (requests) requests.Add(uri.PathAndQuery);
             if (uri.AbsolutePath == "/api/session/ses_example/model")
             {
                 ModelSwitchBody = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -227,10 +235,14 @@ public sealed class RemoteSessionComposerTests
             {
                 "/api/session/ses_example" =>
                     """{"data":{"id":"ses_example","title":"Test","location":{"directory":"/repo"},"outcome":"idle"}}""",
+                "/api/model" when modelsCold && Interlocked.Increment(ref modelRequests) == 1 =>
+                    """{"data":[]}""",
                 "/api/model" =>
                     """{"data":[{"id":"openai/gpt-test","modelID":"gpt-test","providerID":"openai","name":"GPT Test","enabled":true,"limit":{"context":128000,"output":8192},"variants":[{"id":"low"},{"id":"high"}]}]}""",
                 "/api/model/default" =>
                     """{"data":{"id":"openai/gpt-test","providerID":"openai"}}""",
+                "/api/agent" when agentsCold && Interlocked.Increment(ref agentRequests) == 1 =>
+                    """{"data":[{"id":"research","name":"Research","mode":"subagent","hidden":false}]}""",
                 "/api/agent" =>
                     """{"data":[{"id":"build","name":"Build","mode":"primary","hidden":false},{"id":"research","name":"Research","mode":"subagent","hidden":false},{"id":"plan","name":"Plan","mode":"primary","hidden":false}]}""",
                 "/api/config" =>

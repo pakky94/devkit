@@ -166,18 +166,20 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
         }
 
         var location = LocationQuery(session.Location.Directory);
-        var modelsTask = ReadDataAsync<NativeModel[]>("/api/model" + location, cancellationToken);
-        var agentsTask = ReadDataAsync<NativeAgent[]>("/api/agent" + location, cancellationToken);
+        var modelsTask = ReadCatalogAsync<NativeModel>("/api/model" + location, model => model.Enabled, cancellationToken);
+        var agentsTask = ReadCatalogAsync<NativeAgent>("/api/agent" + location,
+            agent => !agent.Hidden && agent.Mode is "primary" or "all", cancellationToken);
+        await Task.WhenAll(modelsTask, agentsTask);
+
         var defaultModelTask = session.Model is null
             ? ReadOptionalAsync<NativeResponse<NativeModelRef?>>("/api/model/default" + location, cancellationToken)
             : Task.FromResult<NativeResponse<NativeModelRef?>?>(null);
         var configTask = session.Agent is null
             ? ReadOptionalAsync<NativeConfigEntry[]>("/api/config" + location, cancellationToken)
             : Task.FromResult<NativeConfigEntry[]?>(null);
-        await Task.WhenAll(modelsTask, agentsTask, defaultModelTask, configTask);
+        await Task.WhenAll(defaultModelTask, configTask);
 
         var models = (await modelsTask)
-            .Where(model => model.Enabled)
             .Select(model => new ModelOption(
                 model.Id,
                 model.ModelId,
@@ -187,7 +189,6 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
                 (model.Variants ?? []).Select(variant => variant.Id).ToArray()))
             .ToArray();
         var agents = (await agentsTask)
-            .Where(agent => !agent.Hidden && agent.Mode is "primary" or "all")
             .Select(agent => new AgentOption(agent.Id, agent.Name, agent.Mode, agent.Description))
             .ToArray();
         var defaultModel = (await defaultModelTask)?.Data;
@@ -201,6 +202,18 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
         return new SessionComposerOptions(models, agents,
             defaultModel is null ? null : new ModelSelection(defaultModel.Id, defaultModel.ProviderId, defaultModel.Variant),
             defaultAgent?.Id);
+    }
+
+    private async Task<T[]> ReadCatalogAsync<T>(string path, Func<T, bool> selectable, CancellationToken cancellationToken)
+    {
+        var entries = (await ReadDataAsync<T[]>(path, cancellationToken)).Where(selectable).ToArray();
+        // A newly loaded OpenCode location may return empty snapshots while its plugins initialize.
+        for (var retry = 0; entries.Length == 0 && retry < 8; retry++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+            entries = (await ReadDataAsync<T[]>(path, cancellationToken)).Where(selectable).ToArray();
+        }
+        return entries;
     }
 
     private async Task<T?> ReadOptionalAsync<T>(string path, CancellationToken cancellationToken) where T : class

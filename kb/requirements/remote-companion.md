@@ -74,7 +74,7 @@ The transcript can use smaller pages for attachment-heavy history. Older pages s
 
 The companion does not start or discover a harness service just because its host starts. On the first operation that needs OpenCode (including loading a session's model and agent choices or creating a session), it connects to the configured OpenCode service or discovers the managed service. When run as the user who owns the managed service, it starts that service if stopped, waits for it to become ready, then authenticates without requiring the operator to provide the OpenCode password. That password stays on the host and out of logs, browser responses, and the companion's persisted settings. Explicit `DEVKIT_REMOTE_OPENCODE_URL` or `DEVKIT_REMOTE_OPENCODE_PASSWORD` settings continue to bypass managed-service discovery and startup.
 
-Each session is owned by the harness that created it; Devkit Remote uses that harness for the session's transcript, controls, model list, agent list, and composer suggestions. Creating a new session uses the selected harness. While OpenCode is the only supported harness, it is the default.
+Each session is owned by the harness that created it; Devkit Remote uses that harness for the session's transcript, controls, model list, agent list, and composer suggestions. When a newly loaded OpenCode workspace initially reports no selectable models or agents, Remote briefly retries the empty catalog before showing it as empty. Creating a new session uses the selected harness. While OpenCode is the only supported harness, it is the default.
 
 ## Complete session commands and skill mentions
 
