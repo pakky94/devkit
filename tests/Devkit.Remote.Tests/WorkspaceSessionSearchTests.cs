@@ -7,20 +7,24 @@ namespace Devkit.Remote.Tests;
 
 public sealed class WorkspaceSessionSearchTests
 {
-    [Fact]
-    public async Task Creating_workspace_session_posts_location_and_validates_matching_session()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ses_draft498813bdced84d3f840da909174a4d11")]
+    public async Task Creating_workspace_session_posts_location_and_validates_matching_session(string? id)
     {
-        var handler = new CreateHandler();
+        var handler = new CreateHandler(responseId: id ?? "ses_new");
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
         var session = await new OpenCodeAdapter(http).CreateWorkspaceSessionAsync(
-            "/repo with spaces", TestContext.Current.CancellationToken);
+            "/repo with spaces", TestContext.Current.CancellationToken, id);
 
         Assert.Equal(HttpMethod.Post, handler.Method);
         Assert.Equal("/api/session", handler.Path);
         Assert.Equal("", handler.Query);
         using var body = JsonDocument.Parse(handler.Body);
         Assert.Equal("/repo with spaces", body.RootElement.GetProperty("location").GetProperty("directory").GetString());
-        Assert.Equal("ses_new", session.Id);
+        Assert.Equal(id ?? "ses_new", session.Id);
+        Assert.Equal(id is not null, body.RootElement.TryGetProperty("id", out var requestedId));
+        if (id is not null) Assert.Equal(id, requestedId.GetString());
         Assert.Equal("/repo with spaces", session.Directory);
     }
 
@@ -44,7 +48,7 @@ public sealed class WorkspaceSessionSearchTests
             new OpenCodeAdapter(http).CreateWorkspaceSessionAsync("/repo", TestContext.Current.CancellationToken));
     }
 
-    private sealed class CreateHandler(bool mismatch = false) : HttpMessageHandler
+    private sealed class CreateHandler(bool mismatch = false, string responseId = "ses_new") : HttpMessageHandler
     {
         private readonly string? malformedJson = null;
         internal CreateHandler(string malformedJson) : this() => this.malformedJson = malformedJson;
@@ -64,7 +68,7 @@ public sealed class WorkspaceSessionSearchTests
             {
                 Content = new StringContent(malformedJson ?? JsonSerializer.Serialize(new
                     {
-                        data = new { id = "ses_new", title = "Untitled session", location = new { directory }, outcome = "idle" }
+                        data = new { id = responseId, title = "Untitled session", location = new { directory }, outcome = "idle" }
                     }), Encoding.UTF8, "application/json")
             };
         }

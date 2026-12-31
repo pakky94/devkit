@@ -61,6 +61,20 @@ export interface SessionComposerOptions {
   agents: AgentOption[];
   defaultModel?: ModelSelection | null;
   defaultAgent?: string | null;
+  completionRules?: ComposerCompletionRule[] | null;
+}
+
+export type ComposerAttachment = { name: string; mime: string; url: string; kind: 'image' | 'file' };
+
+export interface SessionDraft {
+  text: string;
+  attachments: ComposerAttachment[];
+  model: ModelSelection | null;
+  agent: string | null;
+  sending: boolean;
+  error: string;
+  unconfirmedSession: SessionEntry | null;
+  inspectionOpened?: boolean;
 }
 
 export interface SessionContextUsage {
@@ -158,11 +172,12 @@ export interface ConnectionState {
 
 export interface WorkspaceWindow {
   id: string;
-  kind: 'session' | 'terminal' | 'files' | 'changes';
+  kind: 'session' | 'draft' | 'terminal' | 'files' | 'changes';
   sessionId: string | null;
   shellId: string | null;
   title: string | null;
   explicitlyOpened?: boolean;
+  draft?: SessionDraft;
 }
 
 export interface WorkspacePane {

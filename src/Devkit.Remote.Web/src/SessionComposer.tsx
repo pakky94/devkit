@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { api, errorMessage, requireSuccess } from './api';
+import { api, errorMessage, requireSuccess, sendJson } from './api';
 import { Icon } from './components/Icon';
-import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
+import type { ComposerAttachment, ModelOption, SessionComposerOptions, SessionContextUsage, SessionDraft, SessionEntry, TokenUsage } from './types';
 import { useComposerSuggestions } from './useComposerSuggestions';
 
 type Props = {
@@ -9,10 +9,16 @@ type Props = {
   session: SessionEntry;
   latestUsage?: TokenUsage;
   subagentsControl?: ReactNode;
+  draft?: {
+    input: SessionDraft;
+    update: (update: (input: SessionDraft) => SessionDraft) => void;
+    create: () => Promise<SessionEntry>;
+    promote: (session: SessionEntry) => void;
+    openForInspection: (session: SessionEntry) => void;
+  };
 };
-type Attachment = { name: string; mime: string; url: string; kind: 'image' | 'file' };
 
-async function readAttachment(file: File): Promise<Attachment> {
+async function readAttachment(file: File): Promise<ComposerAttachment> {
   const mime = file.type || 'application/octet-stream';
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -34,12 +40,12 @@ function formatTokens(value: number) {
   return Math.round(value).toLocaleString();
 }
 
-export function SessionComposer({ session, latestUsage, subagentsControl, actionsDisabled = false }: Props) {
-  const [text, setText] = useState('');
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [preview, setPreview] = useState<Attachment | null>(null);
-  const [pending, setPending] = useState('');
-  const [error, setError] = useState('');
+export function SessionComposer({ session, latestUsage, subagentsControl, actionsDisabled = false, draft }: Props) {
+  const [sessionText, setSessionText] = useState('');
+  const [sessionAttachments, setSessionAttachments] = useState<ComposerAttachment[]>([]);
+  const [preview, setPreview] = useState<ComposerAttachment | null>(null);
+  const [sessionPending, setSessionPending] = useState('');
+  const [sessionError, setSessionError] = useState('');
   const [options, setOptions] = useState<SessionComposerOptions | null>(null);
   const [optionsError, setOptionsError] = useState('');
   const [context, setContext] = useState<SessionContextUsage | null>(null);
@@ -54,8 +60,36 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
   const suggestionsList = useRef<HTMLUListElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const completion = useComposerSuggestions(session, text, setText, actionsDisabled || Boolean(pending) || preview !== null);
+  const workspacePath = draft ? session.directory : undefined;
+  const text = draft?.input.text ?? sessionText;
+  const attachments = draft?.input.attachments ?? sessionAttachments;
+  const pending = draft?.input.sending ? 'prompt' : sessionPending;
+  const error = draft?.input.error ?? sessionError;
+  const unconfirmed = draft?.input.unconfirmedSession;
+  const startsWithCommand = text.trimStart().startsWith('/');
+  const canSend = !actionsDisabled && !pending && Boolean(text.trim() || attachments.length) &&
+    !(unconfirmed && startsWithCommand);
+  const editingDisabled = Boolean(pending || unconfirmed);
+  const completionRules = draft ? options?.completionRules : session.completionRules;
+  const completion = useComposerSuggestions({ ...session, completionRules }, text, setText,
+    actionsDisabled || editingDisabled || preview !== null, workspacePath);
   const { open, suggestions, selectedIndex } = completion;
+
+  function setText(value: string) {
+    if (draft) draft.update(input => ({ ...input, text: value }));
+    else setSessionText(value);
+  }
+
+  function changeAttachments(update: (files: ComposerAttachment[]) => ComposerAttachment[]) {
+    if (draft) draft.update(input => input.sending || input.unconfirmedSession
+      ? input : { ...input, attachments: update(input.attachments) });
+    else setSessionAttachments(update);
+  }
+
+  function setError(message: string) {
+    if (draft) draft.update(input => ({ ...input, error: message }));
+    else setSessionError(message);
+  }
 
   useLayoutEffect(() => {
     const menu = suggestionsMenu.current;
@@ -86,14 +120,18 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
     setModelOverride('');
     setAgentOverride('');
     setVariantOverride(null);
-    const optionsUrl = `${api}/sessions/${encodeURIComponent(session.id)}/composer-options`;
+    const optionsUrl = workspacePath
+      ? `${api}/workspace-composer-options?${new URLSearchParams({ workspacePath })}`
+      : `${api}/sessions/${encodeURIComponent(session.id)}/composer-options`;
     fetch(optionsUrl, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error(`Could not load models and agents (${response.status}).`);
-      setOptions(await response.json() as SessionComposerOptions);
+      const value = await response.json() as SessionComposerOptions;
+      if (!controller.signal.aborted) setOptions(value);
     }).catch(failure => {
       if (!controller.signal.aborted) setOptionsError(errorMessage(failure, 'Could not load model and agent choices.'));
     });
 
+    if (workspacePath) return () => controller.abort();
     let active = true;
     let loading = false;
     async function refreshContext() {
@@ -121,11 +159,11 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [session.id]);
+  }, [session.id, workspacePath]);
 
-  const effectiveModel = session.model ?? options?.defaultModel;
+  const effectiveModel = draft?.input.model ?? session.model ?? options?.defaultModel;
   const selectedModelKey = modelOverride || modelKey(effectiveModel);
-  const selectedAgent = agentOverride || session.agent || options?.defaultAgent || '';
+  const selectedAgent = draft?.input.agent || agentOverride || session.agent || options?.defaultAgent || '';
   const selectedModel = useMemo(() => (options?.models ?? []).find(model => modelKey(model) === selectedModelKey), [options, selectedModelKey]);
   const modelPlaceholder = optionsError ? 'Models unavailable' : !options ? 'Loading models…' :
     options.models?.length ? 'Default model unavailable' : 'No models available';
@@ -140,57 +178,89 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
   async function sendPrompt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const prompt = text.trim();
-    if ((!prompt && !attachments.length) || pending || actionsDisabled) return;
-    setPending('prompt'); setError('');
+    if (!canSend) return;
+    if (draft) draft.update(input => ({ ...input, sending: true, error: '' }));
+    else { setSessionPending('prompt'); setError(''); }
     try {
       const files = attachments.map(attachment => ({ uri: attachment.url, name: attachment.name }));
-      const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt, files }) });
-      if (response.status === 413) throw new Error('Prompt is too large. Remove or resize attachments and try again.');
+      const body = JSON.stringify({ text: prompt, files, messageId: draft ? `msg_${session.id}` : undefined });
+      const tooLarge = 'Prompt is too large. Remove or resize attachments and try again.';
+      // Check the prompt before creating a session; the host enforces these limits too.
+      if (draft && prompt.length > 16_000) throw new Error('Prompt must not exceed 16,000 characters.');
+      if (draft && new Blob([body]).size > 8 * 1024 * 1024) throw new Error(tooLarge);
+      const created = unconfirmed ?? await draft?.create();
+      const endpoint = `sessions/${encodeURIComponent(created?.id ?? session.id)}`;
+      if (!unconfirmed && draft?.input.model) await sendJson(`${endpoint}/model`, 'POST', draft.input.model, 'Could not change model');
+      if (!unconfirmed && draft?.input.agent) await sendJson(`${endpoint}/agent`, 'POST', { agent: draft.input.agent }, 'Could not change agent');
+      function markUnconfirmed() {
+        if (created && draft) draft.update(input => ({ ...input, unconfirmedSession: created, inspectionOpened: false }));
+      }
+      const response = await fetch(`${api}/${endpoint}/prompt`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      }).catch(failure => {
+        markUnconfirmed();
+        throw failure;
+      });
+      if (response.status >= 500) markUnconfirmed();
+      if (response.status === 413) throw new Error(tooLarge);
       await requireSuccess(response, 'Could not send prompt');
-      setText('');
-      setAttachments([]);
+      if (created && draft) draft.promote(created);
+      else { setText(''); changeAttachments(() => []); }
     } catch (failure) { setError(errorMessage(failure, 'Could not send prompt.')); }
-    finally { setPending(''); }
+    finally {
+      if (draft) draft.update(input => ({ ...input, sending: false }));
+      else setSessionPending('');
+    }
   }
 
   async function addFiles(files: FileList | File[]) {
+    if (editingDisabled) return;
     try {
       const next = await Promise.all(Array.from(files).map(readAttachment));
-      setAttachments(current => [...current, ...next].slice(0, 10));
+      changeAttachments(current => [...current, ...next].slice(0, 10));
       setError('');
     } catch (failure) { setError(errorMessage(failure, 'Could not add attachment.')); }
   }
 
   async function interrupt() {
-    setPending('interrupt'); setError('');
+    setSessionPending('interrupt'); setError('');
     try {
       const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/interrupt`, { method: 'POST' });
       if (!response.ok) throw new Error(`Could not interrupt session (${response.status}).`);
     } catch (failure) { setError(errorMessage(failure, 'Could not interrupt session.')); }
-    finally { setPending(''); }
+    finally { setSessionPending(''); }
   }
 
   async function changeModel(nextKey: string, nextVariant = '') {
     const model = options?.models.find(item => modelKey(item) === nextKey);
     if (!model) return;
-    setPending('settings'); setError('');
+    const selection = { id: model.id, providerId: model.providerId, variant: nextVariant || null };
+    if (draft) {
+      draft.update(input => ({ ...input, model: selection }));
+      return;
+    }
+    setSessionPending('settings'); setError('');
     try {
       const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/model`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: model.id, providerId: model.providerId, variant: nextVariant || null }),
+        body: JSON.stringify(selection),
       });
       if (!response.ok) throw new Error(`Could not change model (${response.status}).`);
       setModelOverride(nextKey);
       setVariantOverride(nextVariant);
       setOptionsError('');
     } catch (failure) { setError(errorMessage(failure, 'Could not change model.')); }
-    finally { setPending(''); }
+    finally { setSessionPending(''); }
   }
 
   async function changeAgent(agent: string) {
     if (!agent) return;
-    setPending('settings'); setError('');
+    if (draft) {
+      draft.update(input => ({ ...input, agent }));
+      return;
+    }
+    setSessionPending('settings'); setError('');
     try {
       const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/agent`, {
         method: 'POST',
@@ -200,7 +270,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
       if (!response.ok) throw new Error(`Could not change agent (${response.status}).`);
       setAgentOverride(agent);
     } catch (failure) { setError(errorMessage(failure, 'Could not change agent.')); }
-    finally { setPending(''); }
+    finally { setSessionPending(''); }
   }
 
   const running = String(session.status).toLowerCase() === 'running';
@@ -236,7 +306,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
           {attachments.length > 0 && <div className="composer-attachments">{attachments.map((attachment, index) => <div className="composer-attachment" key={`${attachment.name}-${index}`}>
             {attachment.kind === 'image' ? <button type="button" className="composer-image-preview" aria-label={`Preview ${attachment.name}`} aria-haspopup="dialog" aria-controls={previewId} onClick={() => setPreview(attachment)}><img src={attachment.url} alt="" /><span aria-hidden="true">⌕</span></button> : <span aria-hidden="true">▤</span>}
             <span title={attachment.name}>{attachment.name}</span>
-            <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index))}>×</button>
+             <button type="button" aria-label={`Remove ${attachment.name}`} disabled={editingDisabled} onClick={() => changeAttachments(current => current.filter((_, itemIndex) => itemIndex !== index))}>×</button>
           </div>)}</div>}
           {open && <div ref={suggestionsMenu} className="composer-suggestions"
             style={{ '--suggestions-anchor': suggestionsAnchor } as CSSProperties}>
@@ -254,7 +324,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
             {suggestions.length > 0 && <footer><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>Tab</kbd> / <kbd>Enter</kbd> Insert</span><span><kbd>Esc</kbd> Close</span></footer>}
           </div>}
           <textarea ref={textarea} id={`prompt-${session.id}`} value={text} placeholder="Send a prompt to this session…" rows={2}
-            disabled={Boolean(pending)} aria-autocomplete={session.completionRules?.length ? 'list' : undefined}
+             disabled={editingDisabled} aria-autocomplete={completionRules?.length ? 'list' : undefined}
             aria-controls={open ? suggestionsId : undefined}
             aria-activedescendant={open && suggestions.length ? `${suggestionsId}-${selectedIndex}` : undefined}
             onFocus={event => completion.updateCaret(event.currentTarget)}
@@ -271,33 +341,33 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
         </div>
         <div className="composer-send-controls">
           <input ref={picker} className="sr-only" type="file" multiple onChange={event => { if (event.target.files) void addFiles(event.target.files); event.target.value = ''; }} />
-          <button type="button" className="composer-attach-button" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()} disabled={Boolean(pending)}>＋</button>
+           <button type="button" className="composer-attach-button" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()} disabled={editingDisabled}>＋</button>
           {running && <button className="interrupt-button" type="button" onClick={interrupt} disabled={actionsDisabled || Boolean(pending)}>{pending === 'interrupt' ? 'Interrupting…' : 'Interrupt'}</button>}
-          <button className="send-button" type="submit" disabled={actionsDisabled || (!text.trim() && !attachments.length) || Boolean(pending)} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
+           <button className="send-button" type="submit" disabled={!canSend} title="Enter to send · Shift+Enter for a new line">{pending === 'prompt' ? 'Sending…' : 'Send'} <Icon name="arrow" /></button>
         </div>
       </div>
       <div className="composer-toolbar">
-        <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={actionsDisabled || Boolean(pending) || !options?.models?.length}>
+         <label className="composer-control"><span>Model</span><select aria-label="Session model" title="Session model" value={selectedModelKey} onChange={event => void changeModel(event.target.value, '')} disabled={actionsDisabled || editingDisabled || !options?.models?.length}>
           {!selectedModelKey && <option value="">{modelPlaceholder}</option>}
           {effectiveModel && !selectedModel && <option value={selectedModelKey}>{effectiveModel.id}</option>}
           {options?.models?.map(model => <option value={modelKey(model)} key={modelKey(model)}>{model.name}</option>)}
         </select></label>
-        <label className="composer-control"><span>Agent</span><select aria-label="Session agent" title="Session agent" value={selectedAgent} onChange={event => void changeAgent(event.target.value)} disabled={actionsDisabled || Boolean(pending) || !options?.agents?.length}>
+         <label className="composer-control"><span>Agent</span><select aria-label="Session agent" title="Session agent" value={selectedAgent} onChange={event => void changeAgent(event.target.value)} disabled={actionsDisabled || editingDisabled || !options?.agents?.length}>
           {!selectedAgent && <option value="">{agentPlaceholder}</option>}
           {selectedAgent && !(options?.agents ?? []).some(agent => agent.id === selectedAgent) && <option value={selectedAgent}>{selectedAgent}</option>}
           {options?.agents?.map(agent => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
         </select></label>
-        {variants.length > 0 && <label className="composer-control"><span>Thinking</span><select aria-label="Thinking level" title="Thinking level" value={variant} onChange={event => void changeModel(selectedModelKey, event.target.value)} disabled={actionsDisabled || Boolean(pending)}>
+         {variants.length > 0 && <label className="composer-control"><span>Thinking</span><select aria-label="Thinking level" title="Thinking level" value={variant} onChange={event => void changeModel(selectedModelKey, event.target.value)} disabled={actionsDisabled || editingDisabled}>
           <option value="">Default</option>
           {variants.map(value => <option value={value} key={value}>{value}</option>)}
         </select></label>}
         <span className="composer-settings-hint">{pending === 'settings' ? 'Updating session…' : optionsError ? 'Settings unavailable' : ''}</span>
-        <div className="composer-tools">
+         {!draft && <div className="composer-tools">
           {subagentsControl}
           <button type="button" className="composer-tool" aria-haspopup="dialog" aria-label="Usage details" popoverTarget={usageId}>
             Usage{usagePercent !== null && <span className="composer-tool-value">{usagePercent}%</span>}
           </button>
-        </div>
+         </div>}
       </div>
       {optionsError && <p className="composer-error" role="status">{optionsError}</p>}
     </form>
@@ -332,5 +402,16 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
       </section>
     </div>}
     {error && <p className="action-error composer-error" role="alert">{error}</p>}
+    {unconfirmed && <p className="composer-error" role="status">
+      {startsWithCommand
+        ? 'The send could not be confirmed. Check the session before running the command again.'
+        : 'The send could not be confirmed. You can retry the same prompt or check the session.'}{' '}
+      <button type="button" className="outline-button" disabled={Boolean(pending)} onClick={() => {
+        draft?.update(input => ({ ...input, inspectionOpened: true }));
+        draft?.openForInspection(unconfirmed);
+      }}>Open session</button>
+      {startsWithCommand && draft?.input.inspectionOpened && <button type="button" className="outline-button"
+        onClick={() => draft.update(input => ({ ...input, unconfirmedSession: null, error: '' }))}>Edit draft after checking</button>}
+    </p>}
   </div>;
 }

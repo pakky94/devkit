@@ -45,17 +45,74 @@ export function openSessionInPane(layout: WorkspaceLayout, paneId: string, sessi
 export function removeImplicitSessionWindows(layout: WorkspaceLayout): WorkspaceLayout {
   const windows = layout.windows.filter(window =>
     window.kind !== 'session' || window.explicitlyOpened === true);
+  return keepWorkspaceWindows(layout, windows);
+}
+
+export function persistedWorkspaceLayout(layout: WorkspaceLayout, previous: WorkspaceLayout): WorkspaceLayout {
+  if (!layout.windows.some(window => window.kind === 'draft')) return layout;
+  return keepWorkspaceWindows(layout, layout.windows.filter(window => window.kind !== 'draft'), previous);
+}
+
+export function restoreWorkspaceDrafts(layout: WorkspaceLayout, previous?: WorkspaceLayout): WorkspaceLayout {
+  const drafts = previous?.windows.filter(window => window.kind === 'draft');
+  if (!drafts?.length || !previous) return layout;
+  const draftIds = new Set(drafts.map(window => window.id));
+  const panes = layout.panes.map((pane, index) => {
+    const sources = previous.panes.filter(source => source.id === pane.id ||
+      index === 0 && !layout.panes.some(target => target.id === source.id));
+    const windowIds = [...pane.windowIds];
+    let activeWindowId = pane.activeWindowId;
+    for (const source of sources) {
+      // Reinsert local drafts by their next surviving tab. The saved order of real tabs is authoritative.
+      let next = windowIds.length;
+      for (const id of [...source.windowIds].reverse()) {
+        if (draftIds.has(id)) windowIds.splice(next, 0, id);
+        else if (windowIds.includes(id)) next = windowIds.indexOf(id);
+      }
+      if (source.activeWindowId && draftIds.has(source.activeWindowId)) activeWindowId = source.activeWindowId;
+    }
+    return { ...pane, windowIds, activeWindowId };
+  });
+  return { ...layout, windows: [...layout.windows, ...drafts], panes };
+}
+
+function keepWorkspaceWindows(layout: WorkspaceLayout, windows: WorkspaceWindow[], previous?: WorkspaceLayout): WorkspaceLayout {
   const windowIds = new Set(windows.map(window => window.id));
   return {
     ...layout,
     windows,
     panes: layout.panes.map(pane => {
       const keptIds = pane.windowIds.filter(id => windowIds.has(id));
-      const activeWindowId = pane.activeWindowId && windowIds.has(pane.activeWindowId)
-        ? pane.activeWindowId
-        : keptIds.at(-1) ?? null;
+      const previousActive = previous?.panes.find(item => item.id === pane.id)?.activeWindowId;
+      const activeWindowId = pane.activeWindowId && windowIds.has(pane.activeWindowId) ? pane.activeWindowId
+        : previousActive && keptIds.includes(previousActive) ? previousActive : keptIds.at(-1) ?? null;
       return { ...pane, windowIds: keptIds, activeWindowId };
     }),
+  };
+}
+
+export function openDraftInPane(layout: WorkspaceLayout, paneId: string, id: string): WorkspaceLayout {
+  return addWindowToPane(layout, paneId, {
+    id, kind: 'draft', sessionId: null, shellId: null, title: 'Draft session',
+    draft: { text: '', attachments: [], model: null, agent: null, sending: false, error: '', unconfirmedSession: null },
+  });
+}
+
+export function promoteDraft(layout: WorkspaceLayout, draftId: string, session: SessionEntry): WorkspaceLayout {
+  if (!layout.windows.some(window => window.id === draftId)) return layout;
+  const id = `session:${session.id}`;
+  const withoutDuplicate = closeWorkspaceWindow(layout, id);
+  return {
+    ...withoutDuplicate,
+    closedSessionIds: withoutDuplicate.closedSessionIds.filter(closed => closed !== session.id),
+    windows: withoutDuplicate.windows.map(window => window.id !== draftId ? window : {
+      id, kind: 'session', sessionId: session.id, shellId: null, title: session.title, explicitlyOpened: true,
+    }),
+    panes: withoutDuplicate.panes.map(pane => ({
+      ...pane,
+      windowIds: pane.windowIds.map(windowId => windowId === draftId ? id : windowId),
+      activeWindowId: pane.activeWindowId === draftId ? id : pane.activeWindowId,
+    })),
   };
 }
 

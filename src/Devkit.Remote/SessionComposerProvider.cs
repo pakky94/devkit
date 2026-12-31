@@ -6,7 +6,7 @@ internal interface ISessionComposerProvider
     Task<ComposerSuggestion[]?> ReadSuggestionsAsync(string directory, string trigger, CancellationToken token);
     Task<HttpResponseMessage> SendPromptAsync(
         string sessionId, string? directory, string text, IReadOnlyList<SessionActionEndpoints.PromptFile>? files,
-        CancellationToken token);
+        CancellationToken token, string? messageId = null);
 }
 
 internal sealed record ComposerCompletionRule(string Trigger, string Position, string Suffix);

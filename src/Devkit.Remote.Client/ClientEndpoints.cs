@@ -79,6 +79,8 @@ public static class ClientEndpoints
             return read;
         if (path == "workspace-file") return method is "GET" or "PUT";
         if (path == "workspace-sessions") return method is "GET" or "POST";
+        if (path == "workspace-draft-session") return method == "POST";
+        if (path is "workspace-composer-options" or "workspace-composer-suggestions") return read;
         if (path == "workspace-layout") return method is "GET" or "PUT";
         if (path == "terminal") return method == HttpMethods.Get;
         if (path.StartsWith("sessions/", StringComparison.Ordinal))

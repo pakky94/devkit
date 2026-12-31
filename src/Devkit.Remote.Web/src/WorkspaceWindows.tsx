@@ -3,23 +3,26 @@ import { Icon } from './components/Icon';
 import { WorkspaceDiff } from './WorkspaceDiff';
 import { WorkspaceFileBrowser, type FileBrowserHandle } from './WorkspaceFileBrowser';
 import { AgentWindow } from './SessionConversation';
+import { SessionComposer } from './SessionComposer';
 import { ResumeSessionDialog } from './ResumeSessionDialog';
 import type { ConnectionState, SessionEntry, WorkspaceLayout } from './types';
 import {
   closeWorkspaceWindow,
   mergeWorkspacePanes,
   moveWorkspaceWindow,
+  openDraftInPane,
   openSessionInPane,
   openTerminalInPane,
   openWorkspaceTool,
+  promoteDraft,
   resizeWorkspaceSplit,
   setActiveWindow,
   splitWorkspace,
 } from './workspaceLayout';
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'));
-const tabIcons = { terminal: 'terminal', session: 'grid', files: 'folder', changes: 'diff' } as const;
-const tabTitles = { terminal: 'Terminal', session: 'OpenCode', files: 'Files', changes: 'Changes' };
+const tabIcons = { terminal: 'terminal', session: 'grid', draft: 'grid', files: 'folder', changes: 'diff' } as const;
+const tabTitles = { terminal: 'Terminal', session: 'OpenCode', draft: 'Draft session', files: 'Files', changes: 'Changes' };
 
 type Props = {
   connection: ConnectionState;
@@ -32,7 +35,7 @@ type Props = {
   onOpenSession: (id: string) => void;
   terminalCwd: string | null;
   onClearTerminal: (cwd: string | null) => void;
-  onCreateSession: (workspacePath: string) => Promise<SessionEntry>;
+  onCreateSession: (workspacePath: string, sessionId: string) => Promise<SessionEntry>;
   fileBrowser: React.RefObject<FileBrowserHandle | null>;
   canReviewChanges: boolean;
 };
@@ -42,8 +45,6 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
   const [draggingWindowId, setDraggingWindowId] = React.useState<string | null>(null);
   const [dropTargetWindowId, setDropTargetWindowId] = React.useState<string | null>(null);
   const [dropTargetPaneId, setDropTargetPaneId] = React.useState<string | null>(null);
-  const [creating, setCreating] = React.useState(false);
-  const [createError, setCreateError] = React.useState('');
   function updateLayout(update: (layout: WorkspaceLayout) => WorkspaceLayout) {
     setLayout(current => current ? update(current) : current);
   }
@@ -73,13 +74,9 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
     openSession(resumePaneId, session);
     setResumePaneId(null);
   }
-  async function createSession(paneId: string) {
-    if (!workspacePath || creating) return;
-    setCreating(true);
-    setCreateError('');
-    try { openSession(paneId, await onCreateSession(workspacePath)); }
-    catch (error) { setCreateError(error instanceof Error ? error.message : 'Could not create session.'); }
-    finally { setCreating(false); }
+  function openDraft(paneId: string) {
+    const id = `ses_draft${crypto.randomUUID().replaceAll('-', '')}`;
+    updateLayout(current => openDraftInPane(current, paneId, id));
   }
   function dropWindow(event: React.DragEvent, paneId: string, beforeWindowId: string | null = null) {
     event.preventDefault();
@@ -164,15 +161,15 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
                  <button className="workspace-tab" aria-current={activeWindow?.id === window.id ? 'true' : undefined} onClick={() => updateLayout(current => setActiveWindow(current, pane.id, window.id))} title={`${title} · drag to reorder`}>
                   <Icon name={tabIcons[window.kind]} />{title}
                 </button>
-                <button className="workspace-tab-close" aria-label={`Close ${title}`} onClick={() => closeWindow(window.id)}>×</button>
+                 <button className="workspace-tab-close" aria-label={`Close ${title}`} disabled={window.draft?.sending} onClick={() => closeWindow(window.id)}>×</button>
                 </div>
               </div>;
             })}
             <button type="button" className="workspace-add-session" onClick={() => setResumePaneId(pane.id)}>
               <Icon name="search" /> Resume session
             </button>
-            <button type="button" className="workspace-add-session" disabled={creating} onClick={() => void createSession(pane.id)}>
-              <Icon name="plus" /> {creating ? 'Creating…' : 'New session'}
+             <button type="button" className="workspace-add-session" onClick={() => openDraft(pane.id)}>
+               <Icon name="plus" /> New session
             </button>
             <button className="workspace-add-terminal" onClick={() => openTerminal(pane.id)} title="Open terminal">＋ Terminal</button>
              {canReviewChanges && <button type="button" className="workspace-add-session" onClick={() => updateLayout(current => openWorkspaceTool(current, pane.id, 'changes'))}><Icon name="diff" /> Review changes</button>}
@@ -184,7 +181,6 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
               {layout.panes.length === 2 && <input aria-label="Resize split panes" className="split-ratio" type="range" min="25" max="75" value={Math.round(layout.splitRatio * 100)} onChange={event => updateLayout(current => resizeWorkspaceSplit(current, Number(event.target.value) / 100))} />}
             </div>}
           </div>
-          {pane.id === layout.panes[0]?.id && createError && <p className="action-error" role="alert">{createError}</p>}
            <div className="workspace-window-content">
              {pane.windowIds.includes('files') && <div className="workspace-tool-slot" hidden={activeWindow?.kind !== 'files'}>
                <WorkspaceFileBrowser key={workspacePath} workspacePath={workspacePath} ref={fileBrowser} />
@@ -192,7 +188,28 @@ export function WorkspaceWindows({ connection, sessions, workspacePath, layout, 
              {pane.windowIds.includes('changes') && <div className="workspace-tool-slot" hidden={activeWindow?.kind !== 'changes'}>
                <WorkspaceDiff key={workspacePath} workspacePath={workspacePath} />
              </div>}
-            {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
+             {!activeWindow && <div className="workspace-empty-pane"><Icon name="plus" /><strong>Empty pane</strong><span>Open a session or terminal in this workspace.</span></div>}
+             {activeWindow?.draft && <div className="agent-window">
+               <div className="workspace-empty-pane"><Icon name="grid" /><strong>Draft session</strong><span>Send a prompt to start this session.</span></div>
+               <SessionComposer
+                 key={activeWindow.id}
+                 session={{ id: activeWindow.id, directory: workspacePath, title: 'Draft session', status: 'idle' }}
+                 draft={{
+                   input: activeWindow.draft,
+                   update: update => updateLayout(current => ({
+                     ...current,
+                     windows: current.windows.map(window => window.id === activeWindow.id && window.draft
+                       ? { ...window, draft: update(window.draft) } : window),
+                   })),
+                   create: () => onCreateSession(workspacePath, activeWindow.id),
+                   openForInspection: session => openSession(pane.id, session),
+                   promote: session => {
+                     updateLayout(current => promoteDraft(current, activeWindow.id, session));
+                     onOpenSession(session.id);
+                   },
+                 }}
+               />
+             </div>}
             {activeWindow?.kind === 'session' && activeWindow.sessionId && <AgentWindow
               key={activeWindow.sessionId}
               session={sessions.find(item => item.id === activeWindow.sessionId)}

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Devkit.Remote;
@@ -28,7 +29,7 @@ internal sealed partial class OpenCodeAdapter
 
     public async Task<HttpResponseMessage> SendPromptAsync(
         string sessionId, string? directory, string text, IReadOnlyList<SessionActionEndpoints.PromptFile>? files,
-        CancellationToken token)
+        CancellationToken token, string? messageId = null)
     {
         string? commandName = null;
         if (directory is not null)
@@ -63,9 +64,10 @@ internal sealed partial class OpenCodeAdapter
 
         if (commandName is not null)
             return await SendActionAsync(sessionId, "command", HttpMethod.Post,
-                new { name = commandName, text, files = files ?? [], skills = skills ?? [] }, token);
+                new { name = commandName, text, files = files ?? [], skills = skills ?? [] }, token, HttpCompletionOption.ResponseHeadersRead);
         return await SendActionAsync(sessionId, "prompt", HttpMethod.Post,
-            skills is { Length: > 0 } ? new { text, files = files ?? [], skills } : new { text, files }, token);
+            new NativePrompt(text, skills is { Length: > 0 } ? files ?? [] : files,
+                skills is { Length: > 0 } ? skills : null, messageId), token, HttpCompletionOption.ResponseHeadersRead);
     }
 
     private async Task<NativeCommand[]?> ReadCommandsAsync(string directory, CancellationToken token)
@@ -94,4 +96,7 @@ internal sealed partial class OpenCodeAdapter
     private sealed record NativeSkill(string Id, string? Name, string? Description);
     private sealed record NativeMention(int Start, int End, string Text);
     private sealed record NativeSkillAttachment(string Id, NativeMention Mention);
+    private sealed record NativePrompt(string Text, IReadOnlyList<SessionActionEndpoints.PromptFile>? Files,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSkillAttachment[]? Skills,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id);
 }

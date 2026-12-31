@@ -53,7 +53,9 @@ public static class SessionActionEndpoints
 
         api.MapPost("/{sessionId}/prompt", async (string sessionId, PromptRequest request, HttpContext context,
             ISessionComposerProvider provider, CancellationToken token) =>
-            !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
+            !ValidSessionId(sessionId) || request.MessageId is { } id &&
+                (!id.StartsWith("msg_", StringComparison.Ordinal) || !ValidRequestId(id))
+                ? Results.BadRequest(new { error = "Invalid session or message ID." }) :
             string.IsNullOrWhiteSpace(request.Text) && (request.Files is null || request.Files.Count == 0) || request.Text?.Length > 16_000 ||
             request.Files is { Count: > 10 } || request.Files?.Any(file =>
                 file is null || string.IsNullOrWhiteSpace(file.Uri) ||
@@ -61,7 +63,7 @@ public static class SessionActionEndpoints
                 file.Name is { Length: > 512 }) == true
                 ? Results.BadRequest(new { error = "Prompt must contain text or up to 10 valid attachments within size limits." })
                 : await Forward(() => provider.SendPromptAsync(sessionId, context.Items[SessionDirectory] as string,
-                    request.Text ?? "", request.Files, token), token))
+                     request.Text ?? "", request.Files, token, request.MessageId), token, acknowledgeOnly: true))
             .WithMetadata(new RequestSizeLimitAttribute(MaxPromptRequestBytes));
 
         api.MapGet("/{sessionId}/composer-suggestions", async (string sessionId, string trigger, HttpContext context,
@@ -193,12 +195,12 @@ public static class SessionActionEndpoints
     private static Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token) =>
         Forward(() => adapter.SendActionAsync(sessionId, suffix, method, body, token), token);
 
-    private static async Task<IResult> Forward(Func<Task<HttpResponseMessage>> send, CancellationToken token)
+    private static async Task<IResult> Forward(Func<Task<HttpResponseMessage>> send, CancellationToken token, bool acknowledgeOnly = false)
     {
         try
         {
             using var response = await send();
-            if (response.StatusCode == HttpStatusCode.NoContent)
+            if (acknowledgeOnly || response.StatusCode == HttpStatusCode.NoContent)
                 return Results.NoContent();
             var content = await response.Content.ReadAsStringAsync(token);
             if (content.Length > 64 * 1024) return Results.Problem("OpenCode response exceeded the size limit.", statusCode: 502);
@@ -255,7 +257,7 @@ public static class SessionActionEndpoints
         _ => int.MaxValue
     };
 
-    public sealed record PromptRequest(string? Text, List<PromptFile>? Files = null);
+    public sealed record PromptRequest(string? Text, List<PromptFile>? Files = null, string? MessageId = null);
     public sealed record PromptFile(string Uri, string? Name = null);
     public sealed record ModelSelectionRequest(string Id, string ProviderId, string? Variant = null);
     private sealed record NativeModelSelection(

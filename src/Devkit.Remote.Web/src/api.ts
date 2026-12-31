@@ -1,3 +1,5 @@
+import type { SessionEntry } from './types';
+
 const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
 export const clientMode = params.get('client') === '1';
 export const clientApi = '/client/v1';
@@ -26,4 +28,13 @@ export async function sendJson(endpoint: string, method: string, body: object, f
   });
   await requireSuccess(response, failure);
   return response;
+}
+
+export async function createWorkspaceDraftSession(workspacePath: string, sessionId: string): Promise<SessionEntry> {
+  // A separate route prevents older hosts from ignoring the supplied ID and creating a duplicate session.
+  const response = await sendJson('workspace-draft-session', 'POST', { workspacePath, sessionId }, 'Could not create draft session');
+  const session = await readJson<SessionEntry>(response);
+  if (!session || session.id !== sessionId || session.directory !== workspacePath || typeof session.title !== 'string')
+    throw new Error('Session service returned an unexpected response.');
+  return session;
 }

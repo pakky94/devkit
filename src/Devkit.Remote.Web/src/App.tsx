@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { api, clientApi, clientMode, errorMessage, requireSuccess, selectedHostId } from './api';
+import { api, clientApi, clientMode, createWorkspaceDraftSession, errorMessage, requireSuccess, selectedHostId } from './api';
 import { Icon } from './components/Icon';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { WorkspaceWindows } from './WorkspaceWindows';
@@ -86,7 +86,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
   const [workspacePath, setWorkspacePath] = useState<string | null>(workspaceFromUrl());
   const [connection, setConnection] = useState<ConnectionState>({ snapshot: null, message: 'Connecting to sessions…' });
   const [registeredProjects, setRegisteredProjects] = useState<{ items: ProjectTreeItem[] | null; message: string }>({ items: null, message: 'Loading projects…' });
-  const { layout, layoutError, saveError, setLayout, retrySave } = useWorkspaceLayout(workspacePath);
+  const { layout, layoutError, saveError, setLayout, retryLoad, retrySave } = useWorkspaceLayout(workspacePath);
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [terminalCwd, setTerminalCwd] = useState<string | null>(null);
   const refreshVersion = useRef(0);
@@ -194,22 +194,6 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     }
     return remove();
   }
-  async function createWorkspaceSession(path: string): Promise<SessionEntry> {
-    const response = await fetch(`${api}/workspace-sessions`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspacePath: path }),
-    });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}));
-      throw new Error(detail?.error || detail?.detail || `Could not create session (${response.status}).`);
-    }
-    const session = await response.json() as SessionEntry;
-    if (!session || typeof session.id !== 'string' || !session.id ||
-        typeof session.directory !== 'string' || session.directory !== path ||
-        typeof session.title !== 'string')
-      throw new Error('Session service returned an unexpected response.');
-    return session;
-  }
   const snapshot = connection.snapshot;
   function closeProjectDialog() { setProjectAction(null); }
   function projectSaved(path?: string) {
@@ -260,6 +244,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
     {activeView === 'sessions' && <div className="conversation-workspace">
       <div className="mobile-workspace-picker"><ProjectWorkspaceNav {...sessionListProps} /></div>
       {saveError && <p className="action-error" role="alert">{saveError} <button type="button" className="outline-button" onClick={retrySave}>Retry save</button></p>}
+      {layoutError && <button type="button" className="outline-button" onClick={retryLoad}>Retry layout</button>}
       <WorkspaceWindows
         connection={connection}
         sessions={snapshot?.sessions ?? []}
@@ -277,7 +262,7 @@ function Workspace({ activeView, setActiveView, sidebarSessionsHost, fileBrowser
         }}
         terminalCwd={terminalCwd}
         onClearTerminal={setTerminalCwd}
-        onCreateSession={createWorkspaceSession}
+        onCreateSession={createWorkspaceDraftSession}
         fileBrowser={fileBrowser}
         canReviewChanges={registeredProjects.items?.find(project => project.workspaces.some(workspace => workspace.path === workspacePath))?.isGit !== false}
       />

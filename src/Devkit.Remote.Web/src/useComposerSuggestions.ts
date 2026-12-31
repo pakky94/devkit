@@ -38,6 +38,7 @@ function matchRank(value: string, query: string) {
 
 export function useComposerSuggestions(
   session: SessionEntry, text: string, setText: (text: string) => void, disabled: boolean,
+  workspacePath?: string,
 ) {
   const [caret, setCaret] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -54,7 +55,9 @@ export function useComposerSuggestions(
     setCatalog(null);
     if (trigger === undefined || start === undefined) return;
     const controller = new AbortController();
-    const url = `${api}/sessions/${encodeURIComponent(sessionId)}/composer-suggestions?${new URLSearchParams({ trigger })}`;
+    const url = workspacePath
+      ? `${api}/workspace-composer-suggestions?${new URLSearchParams({ workspacePath, trigger })}`
+      : `${api}/sessions/${encodeURIComponent(sessionId)}/composer-suggestions?${new URLSearchParams({ trigger })}`;
     void fetch(url, { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (!response.ok) throw new Error('Suggestions unavailable');
       const items = await response.json() as ComposerSuggestion[];
@@ -63,7 +66,7 @@ export function useComposerSuggestions(
       if (!controller.signal.aborted) setCatalog({ trigger, start, sessionId, items: null });
     });
     return () => controller.abort();
-  }, [sessionId, trigger, start]);
+  }, [sessionId, trigger, start, workspacePath]);
 
   const current = catalog?.sessionId === sessionId && catalog.trigger === trigger && catalog.start === start ? catalog : null;
   const query = completion?.query ?? '';

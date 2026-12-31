@@ -15,7 +15,12 @@ internal static class WorkspaceEndpoints
 
         api.MapGet("/registered-projects", GetProjectsAsync);
         api.MapGet("/workspace-sessions", SearchWorkspaceSessionsAsync);
-        api.MapPost("/workspace-sessions", CreateWorkspaceSessionAsync);
+        api.MapPost("/workspace-sessions", (CreateWorkspaceSessionRequest request, WorkspaceCatalog catalog,
+            OpenCodeAdapter adapter, CancellationToken token) =>
+            CreateWorkspaceSessionAsync(request.WorkspacePath, null, catalog, adapter, token));
+        api.MapPost("/workspace-draft-session", CreateDraftSessionAsync);
+        api.MapGet("/workspace-composer-options", ReadComposerOptionsAsync);
+        api.MapGet("/workspace-composer-suggestions", ReadComposerSuggestionsAsync);
         api.MapPost("/registered-projects", RegisterProjectAsync);
         api.MapPatch("/registered-projects", RenameProject);
         api.MapDelete("/registered-projects", UnregisterProject);
@@ -25,17 +30,27 @@ internal static class WorkspaceEndpoints
         WorkspaceFilesEndpoints.Map(api);
     }
 
+    private static Task<IResult> CreateDraftSessionAsync(
+        CreateDraftSessionRequest request, WorkspaceCatalog catalog, OpenCodeAdapter adapter, CancellationToken token)
+    {
+        if (request.SessionId is not { } id ||
+            !id.StartsWith("ses_draft", StringComparison.Ordinal) || !Guid.TryParseExact(id["ses_draft".Length..], "N", out _))
+            return Task.FromResult(Results.BadRequest(new { error = "Invalid draft session ID." }));
+        return CreateWorkspaceSessionAsync(request.WorkspacePath, id, catalog, adapter, token);
+    }
+
     private static async Task<IResult> CreateWorkspaceSessionAsync(
-        CreateWorkspaceSessionRequest request,
+        string? workspacePath,
+        string? sessionId,
         WorkspaceCatalog catalog,
         OpenCodeAdapter adapter,
         CancellationToken token)
     {
-        var path = await ResolveWorkspacePathAsync(request.WorkspacePath, catalog, token);
+        var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
         if (path.Error is not null) return path.Error;
         try
         {
-            var session = await adapter.CreateWorkspaceSessionAsync(path.Path!, token);
+            var session = await adapter.CreateWorkspaceSessionAsync(path.Path!, token, sessionId);
             return Results.Created($"/remote/v1/sessions/{Uri.EscapeDataString(session.Id)}", session);
         }
         catch (HttpRequestException)
@@ -50,6 +65,43 @@ internal static class WorkspaceEndpoints
         {
             return Results.Problem("OpenCode did not respond before session creation timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
         }
+    }
+
+    private static async Task<IResult> ReadComposerOptionsAsync(
+        string? workspacePath, WorkspaceCatalog catalog, OpenCodeAdapter adapter, CancellationToken token)
+    {
+        var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
+        if (path.Error is not null) return path.Error;
+        try
+        {
+            var options = await adapter.ReadComposerOptionsForDirectoryAsync(path.Path!, token);
+            return Results.Ok(options with { CompletionRules = adapter.CompletionRules });
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("Could not load models and agents from OpenCode.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (JsonException)
+        {
+            return Results.Problem("OpenCode returned invalid model or agent data.", statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Results.Problem("OpenCode did not respond before composer options timed out.", statusCode: StatusCodes.Status504GatewayTimeout);
+        }
+    }
+
+    private static async Task<IResult> ReadComposerSuggestionsAsync(
+        string? workspacePath, string trigger, WorkspaceCatalog catalog, ISessionComposerProvider provider, CancellationToken token)
+    {
+        if (!provider.CompletionRules.Any(rule => rule.Trigger == trigger))
+            return Results.BadRequest(new { error = "Invalid completion trigger." });
+        var path = await ResolveWorkspacePathAsync(workspacePath, catalog, token);
+        if (path.Error is not null) return path.Error;
+        var suggestions = await provider.ReadSuggestionsAsync(path.Path!, trigger, token);
+        return suggestions is null
+            ? Results.Problem("Suggestions are unavailable for this workspace.", statusCode: StatusCodes.Status503ServiceUnavailable)
+            : Results.Ok(suggestions);
     }
 
     private static async Task<IResult> GetProjectsAsync(WorkspaceCatalog catalog, CancellationToken token)
@@ -242,6 +294,7 @@ internal static class WorkspaceEndpoints
     internal sealed record RegisterProjectRequest(string? Path);
     internal sealed record RenameProjectRequest(string? Path, string? Name);
     internal sealed record CreateWorkspaceSessionRequest(string? WorkspacePath);
+    internal sealed record CreateDraftSessionRequest(string? WorkspacePath, string? SessionId);
     internal sealed record WorkspaceLayoutRequest(
         string? WorkspacePath,
         WorkspaceWindowReference[]? Windows,

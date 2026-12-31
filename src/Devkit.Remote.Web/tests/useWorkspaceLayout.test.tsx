@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkspaceLayout } from '../src/useWorkspaceLayout';
-import { createEmptyWorkspaceLayout, moveWorkspaceWindow, openWorkspaceTool, resizeWorkspaceSplit } from '../src/workspaceLayout';
+import { createEmptyWorkspaceLayout, moveWorkspaceWindow, openDraftInPane, openSessionInPane, openWorkspaceTool, promoteDraft, resizeWorkspaceSplit } from '../src/workspaceLayout';
 import type { WorkspaceLayout } from '../src/types';
 
 afterEach(() => {
@@ -88,4 +88,39 @@ it('keeps unsaved layout edits across selection changes and retries a failed PUT
   act(() => result.current.retrySave());
   await waitFor(() => expect(result.current.saveError).toBe(''));
   expect(writes).toBe(2);
+});
+
+it('promotes a draft onto the fresh host layout if a send finishes during workspace reload', async () => {
+  const external = { id: 'ses_external', directory: '/repo', title: 'Saved by another client', status: 'idle' };
+  const started = { id: 'ses_started', directory: '/repo', title: 'Started draft', status: 'running' };
+  const stored = openSessionInPane(createEmptyWorkspaceLayout(), 'pane-1', external);
+  const writes: WorkspaceLayout[] = [];
+  let releaseReload!: () => void;
+  const reload = new Promise<void>(resolve => { releaseReload = resolve; });
+  let repoReads = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (init?.method === 'PUT') {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    if (new URL(String(input)).searchParams.get('workspacePath') === '/repo' && ++repoReads === 2) {
+      await reload;
+      return Response.json(stored);
+    }
+    return Response.json(createEmptyWorkspaceLayout());
+  });
+  const { result, rerender } = renderHook(({ path }) => useWorkspaceLayout(path), { initialProps: { path: '/repo' } });
+  await waitFor(() => expect(result.current.layout).toBeTruthy());
+  const setRepoLayout = result.current.setLayout;
+  act(() => setRepoLayout(current => openDraftInPane(current!, 'pane-1', 'draft')));
+  rerender({ path: '/other' });
+  await waitFor(() => expect(result.current.layout?.windows).toEqual([]));
+  rerender({ path: '/repo' });
+  await waitFor(() => expect(repoReads).toBe(2));
+  act(() => setRepoLayout(current => promoteDraft(current!, 'draft', started)));
+  expect(result.current.layout).toBeNull();
+  expect(writes).toEqual([]);
+  await act(async () => { releaseReload(); });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.panes[0]?.windowIds).toEqual(['session:ses_external', 'session:ses_started']);
 });

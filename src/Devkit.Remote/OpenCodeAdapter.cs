@@ -11,11 +11,12 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
     private const int SingleMessageBufferSize = SessionActionEndpoints.MaxPromptRequestBytes + 1024 * 1024;
     internal const string OversizedMessageError = "An OpenCode message exceeds Devkit Remote's transcript size limit.";
 
-    internal async Task<HttpResponseMessage> SendActionAsync(string sessionId, string suffix, HttpMethod method, object? body, CancellationToken cancellationToken)
+    internal async Task<HttpResponseMessage> SendActionAsync(string sessionId, string suffix, HttpMethod method, object? body,
+        CancellationToken cancellationToken, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         using var request = new HttpRequestMessage(method, $"/api/session/{Uri.EscapeDataString(sessionId)}/{suffix}");
         if (body is not null) request.Content = JsonContent.Create(body);
-        var response = await http.SendAsync(request, cancellationToken);
+        var response = await http.SendAsync(request, completion, cancellationToken);
         if (response.IsSuccessStatusCode) return response;
         var status = response.StatusCode;
         response.Dispose();
@@ -133,17 +134,20 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { return (null, false); }
     }
 
-    internal async Task<SessionEntry> CreateWorkspaceSessionAsync(string directory, CancellationToken cancellationToken)
+    internal async Task<SessionEntry> CreateWorkspaceSessionAsync(string directory, CancellationToken cancellationToken, string? id = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/session")
         {
-            Content = JsonContent.Create(new { location = new { directory } })
+            Content = id is null
+                ? JsonContent.Create(new { location = new { directory } })
+                : JsonContent.Create(new { id, location = new { directory } })
         };
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<NativeResponse<NativeSession>>(cancellationToken)
             ?? throw new JsonException("OpenCode did not return the created session.");
         if (result.Data is null || string.IsNullOrWhiteSpace(result.Data.Id) ||
+            id is not null && (result.Data.Id != id || result.Data.ParentId is not null) ||
             result.Data.Location is null || string.IsNullOrWhiteSpace(result.Data.Location.Directory) ||
             !string.Equals(result.Data.Location.Directory, directory, StringComparison.Ordinal))
             throw new JsonException("OpenCode returned an invalid created session.");
@@ -165,16 +169,23 @@ internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionCompose
             return null;
         }
 
-        var location = LocationQuery(session.Location.Directory);
+        return await ReadComposerOptionsForDirectoryAsync(session.Location.Directory, cancellationToken,
+            readDefaultModel: session.Model is null, readDefaultAgent: session.Agent is null);
+    }
+
+    internal async Task<SessionComposerOptions> ReadComposerOptionsForDirectoryAsync(
+        string directory, CancellationToken cancellationToken, bool readDefaultModel = true, bool readDefaultAgent = true)
+    {
+        var location = LocationQuery(directory);
         var modelsTask = ReadCatalogAsync<NativeModel>("/api/model" + location, model => model.Enabled, cancellationToken);
         var agentsTask = ReadCatalogAsync<NativeAgent>("/api/agent" + location,
             agent => !agent.Hidden && agent.Mode is "primary" or "all", cancellationToken);
         await Task.WhenAll(modelsTask, agentsTask);
 
-        var defaultModelTask = session.Model is null
+        var defaultModelTask = readDefaultModel
             ? ReadOptionalAsync<NativeResponse<NativeModelRef?>>("/api/model/default" + location, cancellationToken)
             : Task.FromResult<NativeResponse<NativeModelRef?>?>(null);
-        var configTask = session.Agent is null
+        var configTask = readDefaultAgent
             ? ReadOptionalAsync<NativeConfigEntry[]>("/api/config" + location, cancellationToken)
             : Task.FromResult<NativeConfigEntry[]?>(null);
         await Task.WhenAll(defaultModelTask, configTask);
@@ -440,7 +451,8 @@ internal sealed record TokenUsage(long Input, long Output, long Reasoning, long 
 internal sealed record ModelSelection(string Id, string ProviderId, string? Variant = null);
 internal sealed record ModelOption(string Id, string ModelId, string ProviderId, string Name, long ContextLimit, string[] Variants);
 internal sealed record AgentOption(string Id, string Name, string Mode, string? Description);
-internal sealed record SessionComposerOptions(ModelOption[] Models, AgentOption[] Agents, ModelSelection? DefaultModel, string? DefaultAgent);
+internal sealed record SessionComposerOptions(ModelOption[] Models, AgentOption[] Agents, ModelSelection? DefaultModel, string? DefaultAgent,
+    IReadOnlyList<ComposerCompletionRule>? CompletionRules = null);
 internal sealed record SessionContextUsage(long Measured, long Limit, long CacheInput, long CacheRead, long CacheWrite);
 internal sealed record InputRequest(string Id, string Kind, string Title, string[] Resources, QuestionField[]? Fields = null);
 internal sealed record QuestionField(string Key, string Type, string? Title, string? Description, bool? Required, bool Multiple, bool? Custom, bool Hidden, bool When, QuestionOption[] Options);
