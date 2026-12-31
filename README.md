@@ -277,7 +277,24 @@ dotnet build
 dotnet test
 ```
 
-These commands build and test Devkit without requiring Go Task, Node.js, or npm. Remote has its own .NET solution; `dotnet build remote/Devkit.Remote.slnx` and `dotnet test remote/Devkit.Remote.slnx` do not invoke npm. The CLI tests run Devkit in temporary directories with an isolated OpenCode configuration. Go Task workflows are available as `task devkit:build`, `task devkit:test`, `task remote:build`, `task remote:test`, `task remote:run`, and `task remote:run:client`.
+These commands build and test Devkit without requiring Go Task, Node.js, or npm. Remote has its own .NET solution; `dotnet build remote/Devkit.Remote.slnx` and `dotnet test remote/Devkit.Remote.slnx` do not invoke npm. The CLI tests run Devkit in temporary directories with an isolated OpenCode configuration.
+
+### Go Task workflows
+
+The root `Taskfile.yml` provides convenient workflows for both products. Install the .NET 10 SDK and Go Task to use the Devkit tasks. The Remote build, test, and run tasks also require Node.js with npm; they run `npm ci` themselves when preparing the browser app, so no separate dependency-install step is needed.
+
+```sh
+task devkit:build
+task devkit:test
+task devkit:run -- --help
+
+task remote:build
+task remote:test
+task remote:run
+task remote:run:client
+```
+
+`remote:run` and `remote:run:client` each build the browser app and start only the selected Remote process. The Remote platform workflow runs the shared build and test tasks on Linux, Windows, and macOS, plus explicit Windows x64 and macOS arm64 host builds.
 
 ## Repository layout
 
