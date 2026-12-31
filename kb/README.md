@@ -5,6 +5,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | Topic | What you'll find |
 |---|---|
 | [Architecture overview](architecture/overview.md) | How the launcher, CLI, managed assets, and project-owned Markdown fit together. |
+| [Build and development](requirements/build-and-development.md) | Standalone Devkit builds, the Remote solution, and task commands. |
 | [OpenCode agent installation](requirements/agent-installation.md) | Global installs and updates, including whether they can remove or replace a project copy. |
 | [MCP integrations](requirements/mcp-integrations.md) | Opt-in harness-aware project setup and OfficeIMO document access. |
 | [Jira MCP](requirements/jira-mcp.md) | Bundled, read-only Jira access, checkout approvals, and browser setup. |
@@ -24,6 +25,7 @@ Start here for Devkit's design, expected behavior, and decisions.
 | [Evaluate Jint for code-mode MCP](decisions/code-mode-mcp.md) | Why the first code-mode spike uses Jint and what must be evaluated before production use. |
 | [Require checkout approval for Jira connections](decisions/approve-jira-connections-per-checkout.md) | Why Jira connections are saved once but approved separately for each checkout. |
 | [Remote companion architecture](decisions/remote-companion-architecture.md) | Why the companion stays in Devkit and uses a separate host, browser client, and protocol. |
+| [Split the Devkit and Remote solutions](decisions/split-devkit-and-remote-solutions.md) | Why the two solutions share a repository and Go Task orchestrates Remote's .NET and npm workflows. |
 | [Remote harness lifecycle](decisions/remote-harness-lifecycle.md) | Why harness services start on demand behind harness-specific providers. |
 | [Multi-host remote client](decisions/multi-host-remote-client.md) | Why a local client agent fronts the UI and routes host-scoped operations with relay-ready communication. |
 | [Remote worktree destinations](decisions/remote-worktree-destinations.md) | Why new worktrees use one host-wide base with a distinct folder per project. |
