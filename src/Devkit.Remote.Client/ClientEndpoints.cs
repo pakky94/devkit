@@ -84,7 +84,7 @@ public static class ClientEndpoints
         if (path.StartsWith("sessions/", StringComparison.Ordinal))
         {
             var parts = path.Split('/');
-            if (parts.Length == 3 && parts[2] is "messages" or "composer-options" or "context") return read;
+            if (parts.Length == 3 && parts[2] is "messages" or "composer-options" or "composer-suggestions" or "context") return read;
             if (parts.Length == 3 && parts[2] is "prompt" or "model" or "agent" or "interrupt") return method == HttpMethods.Post;
             if (parts.Length == 5 && parts[2] is "permission" or "question" && parts[4] == "reply") return method == HttpMethods.Post;
             if (parts.Length == 5 && parts[2] == "question" && parts[4] == "reject") return method == HttpMethods.Post;

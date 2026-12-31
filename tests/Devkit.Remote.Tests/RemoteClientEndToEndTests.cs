@@ -86,6 +86,11 @@ public sealed class RemoteClientEndToEndTests
             Assert.Equal("ses_e2e", result.RootElement.GetProperty("sessionId").GetString());
             Assert.Equal("continue through proxy", result.RootElement.GetProperty("text").GetString());
 
+            using var suggestions = await localHttp.GetAsync(
+                $"/client/v1/hosts/{enrolled.Id}/remote/v1/sessions/ses_e2e/composer-suggestions?trigger=%2F", token);
+            suggestions.EnsureSuccessStatusCode();
+            Assert.Equal("ses_e2e:/", await suggestions.Content.ReadAsStringAsync(token));
+
             using var browserSocket = new ClientWebSocket();
             browserSocket.Options.AddSubProtocol("devkit.remote.v1");
             browserSocket.Options.SetRequestHeader("Origin", localAddress);
@@ -192,6 +197,8 @@ public sealed class RemoteClientEndToEndTests
         });
         app.MapPairingEndpoints();
         app.MapGet("/remote/v1/health", () => Results.Ok());
+        app.MapGet("/remote/v1/sessions/{sessionId}/composer-suggestions",
+            (string sessionId, string trigger) => Results.Text($"{sessionId}:{trigger}"));
         app.MapPost("/remote/v1/sessions/{sessionId}/prompt", async (HttpContext context, string sessionId) =>
         {
             var body = await context.Request.ReadFromJsonAsync<PromptBody>(context.RequestAborted);

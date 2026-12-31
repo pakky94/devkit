@@ -8,6 +8,7 @@ public static class SessionActionEndpoints
 {
     private const string OlderMessagesEndpoint = "SessionOlderMessages";
     internal const int MaxPromptRequestBytes = 8 * 1024 * 1024;
+    private static readonly object SessionDirectory = new();
 
     public static void MapSessionActionEndpoints(this WebApplication app)
     {
@@ -21,9 +22,11 @@ public static class SessionActionEndpoints
                 {
                     try
                     {
-                        if (await context.HttpContext.RequestServices.GetRequiredService<OpenCodeAdapter>()
-                                .IsChildSessionAsync(sessionId, context.HttpContext.RequestAborted))
+                        var scope = await context.HttpContext.RequestServices.GetRequiredService<OpenCodeAdapter>()
+                            .ReadSessionScopeAsync(sessionId, context.HttpContext.RequestAborted);
+                        if (scope.IsChild)
                             return Results.NotFound(new { error = "Session not found." });
+                        context.HttpContext.Items[SessionDirectory] = scope.Directory;
                     }
                     catch (HttpRequestException error)
                     {
@@ -48,7 +51,8 @@ public static class SessionActionEndpoints
                 return await next(context);
             });
 
-        api.MapPost("/{sessionId}/prompt", async (string sessionId, PromptRequest request, OpenCodeAdapter adapter, CancellationToken token) =>
+        api.MapPost("/{sessionId}/prompt", async (string sessionId, PromptRequest request, HttpContext context,
+            ISessionComposerProvider provider, CancellationToken token) =>
             !ValidSessionId(sessionId) ? Results.BadRequest(new { error = "Invalid session ID." }) :
             string.IsNullOrWhiteSpace(request.Text) && (request.Files is null || request.Files.Count == 0) || request.Text?.Length > 16_000 ||
             request.Files is { Count: > 10 } || request.Files?.Any(file =>
@@ -56,9 +60,23 @@ public static class SessionActionEndpoints
                 !file.Uri.StartsWith("data:", StringComparison.Ordinal) ||
                 file.Name is { Length: > 512 }) == true
                 ? Results.BadRequest(new { error = "Prompt must contain text or up to 10 valid attachments within size limits." })
-                : await Forward(adapter, sessionId, "prompt", HttpMethod.Post,
-                    new { text = request.Text ?? "", files = request.Files }, token))
+                : await Forward(() => provider.SendPromptAsync(sessionId, context.Items[SessionDirectory] as string,
+                    request.Text ?? "", request.Files, token), token))
             .WithMetadata(new RequestSizeLimitAttribute(MaxPromptRequestBytes));
+
+        api.MapGet("/{sessionId}/composer-suggestions", async (string sessionId, string trigger, HttpContext context,
+            ISessionComposerProvider provider, CancellationToken token) =>
+        {
+            if (!ValidSessionId(sessionId) || !provider.CompletionRules.Any(rule => rule.Trigger == trigger))
+                return Results.BadRequest(new { error = "Invalid session ID or completion trigger." });
+            if (context.Items[SessionDirectory] is not string directory)
+                return Results.NotFound(new { error = "Session not found." });
+
+            var suggestions = await provider.ReadSuggestionsAsync(directory, trigger, token);
+            return suggestions is null
+                ? Results.Problem("Suggestions are unavailable for this session.", statusCode: StatusCodes.Status503ServiceUnavailable)
+                : Results.Ok(suggestions);
+        });
 
         api.MapGet("/{sessionId}/composer-options", async (string sessionId, OpenCodeAdapter adapter, CancellationToken token) =>
         {
@@ -172,11 +190,14 @@ public static class SessionActionEndpoints
         }).WithName(OlderMessagesEndpoint);
     }
 
-    private static async Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token)
+    private static Task<IResult> Forward(OpenCodeAdapter adapter, string sessionId, string suffix, HttpMethod method, object? body, CancellationToken token) =>
+        Forward(() => adapter.SendActionAsync(sessionId, suffix, method, body, token), token);
+
+    private static async Task<IResult> Forward(Func<Task<HttpResponseMessage>> send, CancellationToken token)
     {
         try
         {
-            using var response = await adapter.SendActionAsync(sessionId, suffix, method, body, token);
+            using var response = await send();
             if (response.StatusCode == HttpStatusCode.NoContent)
                 return Results.NoContent();
             var content = await response.Content.ReadAsStringAsync(token);
@@ -190,6 +211,11 @@ public static class SessionActionEndpoints
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             return Results.Problem("OpenCode rejected the request.", statusCode: (int)error.StatusCode.Value);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.UnsupportedMediaType)
+        {
+            return Results.Problem("The harness does not support one or more attachments for this request.",
+                statusCode: StatusCodes.Status415UnsupportedMediaType);
         }
         catch (HttpRequestException error) when (error.StatusCode is { } status && (int)status is >= 400 and < 500)
         {

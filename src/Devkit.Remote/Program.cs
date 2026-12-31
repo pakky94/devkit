@@ -77,6 +77,7 @@ builder.Services.AddHttpClient<OpenCodeAdapter>(client =>
 }).AddHttpMessageHandler<OpenCodeConnectionHandler>()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
+builder.Services.AddTransient<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
 builder.Services.AddSingleton(new WorkspaceCatalog(statePath));
 builder.Services.AddSingleton<PairingCodeRegistry>();
 builder.Services.AddSingleton(new ClientCertificateStore(Path.ChangeExtension(statePath, ".clients.json")));

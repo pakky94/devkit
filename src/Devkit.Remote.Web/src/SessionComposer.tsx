@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, errorMessage } from './api';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { api, errorMessage, requireSuccess } from './api';
 import { Icon } from './components/Icon';
 import type { ModelOption, SessionComposerOptions, SessionContextUsage, SessionEntry, TokenUsage } from './types';
+import { useComposerSuggestions } from './useComposerSuggestions';
 
 type Props = {
   actionsDisabled?: boolean;
@@ -47,7 +48,35 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
   const [variantOverride, setVariantOverride] = useState<string | null>(null);
   const usageId = useId();
   const previewId = useId();
+  const suggestionsId = useId();
+  const suggestionsAnchor = `--composer-${suggestionsId.replace(/[^a-z0-9_-]/gi, '')}`;
+  const suggestionsMenu = useRef<HTMLDivElement>(null);
+  const suggestionsList = useRef<HTMLUListElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const completion = useComposerSuggestions(session, text, setText, actionsDisabled || Boolean(pending) || preview !== null);
+  const { open, suggestions, selectedIndex } = completion;
+
+  useLayoutEffect(() => {
+    const menu = suggestionsMenu.current;
+    if (!open || !menu?.showPopover || !globalThis.CSS?.supports('bottom', 'anchor(top)')) return;
+    menu.setAttribute('popover', 'manual');
+    menu.showPopover();
+    return () => {
+      menu.hidePopover();
+      menu.removeAttribute('popover');
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const list = suggestionsList.current;
+    const row = list?.children[selectedIndex];
+    if (!list || !row) return;
+    const bounds = list.getBoundingClientRect();
+    const selected = row.getBoundingClientRect();
+    if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top;
+    if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom;
+  }, [suggestions, selectedIndex]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,7 +146,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
       const files = attachments.map(attachment => ({ uri: attachment.url, name: attachment.name }));
       const response = await fetch(`${api}/sessions/${encodeURIComponent(session.id)}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: prompt, files }) });
       if (response.status === 413) throw new Error('Prompt is too large. Remove or resize attachments and try again.');
-      if (!response.ok) throw new Error(`Could not send prompt (${response.status}).`);
+      await requireSuccess(response, 'Could not send prompt');
       setText('');
       setAttachments([]);
     } catch (failure) { setError(errorMessage(failure, 'Could not send prompt.')); }
@@ -197,7 +226,7 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
     <form className="composer" onSubmit={sendPrompt}>
       <div className="composer-input">
         <label className="sr-only" htmlFor={`prompt-${session.id}`}>Send a prompt to this session</label>
-        <div className="composer-entry" onPaste={event => {
+        <div className="composer-entry" style={{ anchorName: suggestionsAnchor }} onPaste={event => {
           const files = clipboardImages(event.clipboardData);
           if (files.length) { event.preventDefault(); void addFiles(files); }
         }} onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -209,7 +238,36 @@ export function SessionComposer({ session, latestUsage, subagentsControl, action
             <span title={attachment.name}>{attachment.name}</span>
             <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index))}>×</button>
           </div>)}</div>}
-          <textarea id={`prompt-${session.id}`} value={text} onChange={event => setText(event.target.value)} placeholder="Send a prompt to this session…" rows={2} disabled={Boolean(pending)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+          {open && <div ref={suggestionsMenu} className="composer-suggestions"
+            style={{ '--suggestions-anchor': suggestionsAnchor } as CSSProperties}>
+            <header><strong>Suggestions</strong><span>{suggestions.length > 0 && `${suggestions.length} matches`}</span></header>
+            {completion.message && <p role="status">{completion.message}</p>}
+            <ul ref={suggestionsList} id={suggestionsId} role="listbox" aria-label="Prompt suggestions">
+              {suggestions.map((item, index) => <li id={`${suggestionsId}-${index}`} role="option" aria-selected={index === selectedIndex}
+                key={`${item.kind}:${item.insertText}`} onMouseDown={event => event.preventDefault()}
+                onMouseMove={() => { if (index !== selectedIndex) completion.highlight(index); }}
+                onClick={() => textarea.current && completion.select(textarea.current, index)}>
+                <span><strong>{item.insertText}</strong>{item.insertText !== `${completion.trigger}${item.name}` && <span>{item.name}</span>}<small>{item.kind}</small></span>
+                {item.description && <span className="composer-suggestion-description">{item.description}</span>}
+              </li>)}
+            </ul>
+            {suggestions.length > 0 && <footer><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>Tab</kbd> / <kbd>Enter</kbd> Insert</span><span><kbd>Esc</kbd> Close</span></footer>}
+          </div>}
+          <textarea ref={textarea} id={`prompt-${session.id}`} value={text} placeholder="Send a prompt to this session…" rows={2}
+            disabled={Boolean(pending)} aria-autocomplete={session.completionRules?.length ? 'list' : undefined}
+            aria-controls={open ? suggestionsId : undefined}
+            aria-activedescendant={open && suggestions.length ? `${suggestionsId}-${selectedIndex}` : undefined}
+            onFocus={event => completion.updateCaret(event.currentTarget)}
+            onSelect={event => completion.updateCaret(event.currentTarget)}
+            onBlur={completion.blur}
+            onChange={event => completion.change(event.currentTarget)}
+            onKeyDown={event => {
+              if (completion.handleKey(event)) return;
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }} />
         </div>
         <div className="composer-send-controls">
           <input ref={picker} className="sr-only" type="file" multiple onChange={event => { if (event.target.files) void addFiles(event.target.files); event.target.value = ''; }} />

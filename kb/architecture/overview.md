@@ -24,6 +24,8 @@ The [worktree creation endpoints](../../src/Devkit.Remote/WorktreeCreation.cs) r
 
 The remote companion connects to its managed OpenCode service lazily through the [OpenCode connection handler](../../src/Devkit.Remote/OpenCodeConnectionHandler.cs); it starts a stopped service and waits for readiness on the first harness request. Additional harnesses should provide their own lifecycle and session adapters. See the [remote harness lifecycle decision](../decisions/remote-harness-lifecycle.md).
 
+The selected session snapshot carries the [composer provider](../../src/Devkit.Remote/SessionComposerProvider.cs)'s completion rules. The browser requests that session's suggestions when a menu opens and filters them locally; paired clients route the same read through the selected host. The [OpenCode provider](../../src/Devkit.Remote/OpenCodeAdapter.Composer.cs) looks up commands and skills for the session's checkout and resolves typed tokens on send, forwarding commands to the native command API and skill mentions as structured attachments. See the [autocomplete requirements](../requirements/remote-companion.md#complete-session-commands-and-skill-mentions).
+
 ## CLI verification
 
 The [root solution](../../Devkit.slnx) includes the CLI, launcher, remote companion host, [CLI tests](../../tests/Devkit.Cli.Tests/), and [remote host tests](../../tests/Devkit.Remote.Tests/). CLI tests stage the built CLI and toolkit in the same relative layout as a published checkout and invoke it in temporary directories; remote tests reference the remote host directly. See [the CLI testing decision](../decisions/test-cli-through-commands.md) and [build and test commands](../../README.md#build-and-test).

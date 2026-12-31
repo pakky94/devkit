@@ -25,6 +25,7 @@ public sealed class RemoteSessionComposerTests
             options.Listen(IPAddress.Loopback, 0);
         });
         builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        builder.Services.AddSingleton<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
         await using var app = builder.Build();
         app.MapSessionActionEndpoints();
         var token = TestContext.Current.CancellationToken;
@@ -74,6 +75,83 @@ public sealed class RemoteSessionComposerTests
     }
 
     [Fact]
+    public async Task Composer_discovers_and_invokes_commands_and_skills_in_the_session_checkout()
+    {
+        var requests = new List<string>();
+        var handler = new ComposerHandler(requests);
+        using var openCode = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        builder.Services.AddSingleton<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
+        await using var app = builder.Build();
+        app.MapSessionActionEndpoints();
+        var token = TestContext.Current.CancellationToken;
+        await app.StartAsync(token);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Origin", address);
+        const string sessionUrl = "/remote/v1/sessions/ses_example";
+
+        using var suggestions = await client.GetAsync(sessionUrl + "/composer-suggestions?trigger=%2F", token);
+        suggestions.EnsureSuccessStatusCode();
+        var command = Assert.Single((await suggestions.Content.ReadFromJsonAsync<ComposerSuggestion[]>(token))!);
+        Assert.Equal("/team/review", command.InsertText);
+        Assert.Equal("Review changes", command.Description);
+
+        using var skillSuggestions = await client.GetAsync(sessionUrl + "/composer-suggestions?trigger=%40", token);
+        skillSuggestions.EnsureSuccessStatusCode();
+        var skill = Assert.Single((await skillSuggestions.Content.ReadFromJsonAsync<ComposerSuggestion[]>(token))!);
+        Assert.Equal("@team:release", skill.InsertText);
+
+        using var sent = await client.PostAsJsonAsync(sessionUrl + "/prompt",
+            new { text = "/team/review src/app.ts @team:release", files = new[] { new { uri = "data:image/png;base64,AAAA", name = "shot.png" } } }, token);
+        Assert.Equal(HttpStatusCode.NoContent, sent.StatusCode);
+        using var commandBody = JsonDocument.Parse(Assert.IsType<string>(handler.CommandBody));
+        Assert.Equal("team/review", commandBody.RootElement.GetProperty("name").GetString());
+        Assert.Equal("src/app.ts @team:release", commandBody.RootElement.GetProperty("text").GetString());
+        Assert.Single(commandBody.RootElement.GetProperty("files").EnumerateArray());
+        Assert.Equal("team:release", Assert.Single(commandBody.RootElement.GetProperty("skills").EnumerateArray()).GetProperty("id").GetString());
+
+        const string text = "🚀 Use (@team:release), but leave @unknown and user@team:release alone.";
+        using var prompted = await client.PostAsJsonAsync(sessionUrl + "/prompt", new { text }, token);
+        Assert.Equal(HttpStatusCode.NoContent, prompted.StatusCode);
+        using var promptBody = JsonDocument.Parse(Assert.IsType<string>(handler.PromptBody));
+        Assert.Equal(text, promptBody.RootElement.GetProperty("text").GetString());
+        var mention = Assert.Single(promptBody.RootElement.GetProperty("skills").EnumerateArray()).GetProperty("mention");
+        var start = mention.GetProperty("start").GetInt32();
+        var end = mention.GetProperty("end").GetInt32();
+        Assert.Equal("@team:release", text[start..end]);
+        Assert.Equal("@team:release", mention.GetProperty("text").GetString());
+        Assert.Contains("/api/command?location%5Bdirectory%5D=%2Frepo", requests);
+        Assert.Contains("/api/skill?location%5Bdirectory%5D=%2Frepo", requests);
+
+        using var unmatched = await client.PostAsJsonAsync(sessionUrl + "/prompt", new { text = "/usr/bin" }, token);
+        Assert.Equal(HttpStatusCode.NoContent, unmatched.StatusCode);
+        using var unmatchedBody = JsonDocument.Parse(Assert.IsType<string>(handler.PromptBody));
+        Assert.Equal("/usr/bin", unmatchedBody.RootElement.GetProperty("text").GetString());
+        Assert.Single(requests, path => path == "/api/session/ses_example/command");
+    }
+
+    [Fact]
+    public async Task Missing_catalogs_do_not_stop_plain_prompts()
+    {
+        var requests = new List<string>();
+        var handler = new ComposerHandler(requests) { CatalogsUnavailable = true };
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:49374") };
+        var adapter = new OpenCodeAdapter(http);
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Null(await adapter.ReadSuggestionsAsync("/repo", "/", token));
+        using var response = await adapter.SendPromptAsync("ses_example", "/repo", "/team/review @team:release", [], token);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var prompt = JsonDocument.Parse(Assert.IsType<string>(handler.PromptBody));
+        Assert.Equal("/team/review @team:release", prompt.RootElement.GetProperty("text").GetString());
+        Assert.False(prompt.RootElement.TryGetProperty("skills", out _));
+        Assert.Null(handler.CommandBody);
+    }
+
+    [Fact]
     public async Task Context_usage_maps_window_and_last_reply_cache_counts()
     {
         using var http = new HttpClient(new ComposerHandler([])) { BaseAddress = new Uri("http://127.0.0.1:49374") };
@@ -95,6 +173,7 @@ public sealed class RemoteSessionComposerTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        builder.Services.AddSingleton<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
         await using var app = builder.Build();
         app.MapSessionActionEndpoints();
         await app.StartAsync(token);
@@ -120,6 +199,8 @@ public sealed class RemoteSessionComposerTests
     {
         internal string? ModelSwitchBody { get; private set; }
         internal string? PromptBody { get; private set; }
+        internal string? CommandBody { get; private set; }
+        internal bool CatalogsUnavailable { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -135,6 +216,13 @@ public sealed class RemoteSessionComposerTests
                 PromptBody = await request.Content!.ReadAsStringAsync(cancellationToken);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
+            if (uri.AbsolutePath == "/api/session/ses_example/command")
+            {
+                CommandBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (CatalogsUnavailable && uri.AbsolutePath is "/api/command" or "/api/skill")
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
             var json = uri.AbsolutePath switch
             {
                 "/api/session/ses_example" =>
@@ -147,6 +235,8 @@ public sealed class RemoteSessionComposerTests
                     """{"data":[{"id":"build","name":"Build","mode":"primary","hidden":false},{"id":"research","name":"Research","mode":"subagent","hidden":false},{"id":"plan","name":"Plan","mode":"primary","hidden":false}]}""",
                 "/api/config" =>
                     """[{"type":"document","info":{"default_agent":"build"}},{"type":"document","info":{"default_agent":"plan"}},{"type":"directory"}]""",
+                "/api/command" => """{"data":[{"name":"team/review","description":"Review changes"}]}""",
+                "/api/skill" => """{"data":[{"id":"team:release","name":"Team Release","description":"Prepare a release"}]}""",
                 "/api/experimental/session/ses_example/context/usage" =>
                     """{"data":{"window":{"measured":45000,"limit":128000},"cache":{"last":{"input":18000,"cacheRead":12000,"cacheWrite":500}}}}""",
                 _ => throw new InvalidOperationException($"Unexpected request URI: {uri}")

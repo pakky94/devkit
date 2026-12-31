@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Devkit.Remote;
 
-internal sealed class OpenCodeAdapter(HttpClient http)
+internal sealed partial class OpenCodeAdapter(HttpClient http) : ISessionComposerProvider
 {
     private const int MessagePageSize = 30;
     internal const int ResponseBufferSize = 8 * 1024 * 1024;
@@ -33,7 +33,8 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             .Select(session => MapSession(session!, active)).ToArray();
         var selected = await selectedTask;
         return new SessionSnapshot(recent, selected is null ? null : new SessionDetails(
-            MapSession(selected.Session, active), selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null,
+            MapSession(selected.Session, active) with { CompletionRules = selected.Session.ParentId is null ? CompletionRules : null },
+            selected.Messages, selected.Requests, selected.OlderCursor), selectedId is not null && selected is null,
             selected?.Children ?? [], selected?.ChildrenUnavailable ?? false, selected?.MessagesUnavailable);
     }
 
@@ -120,16 +121,16 @@ internal sealed class OpenCodeAdapter(HttpClient http)
         return page.Where(session => session!.ParentId == parentId).Select(session => MapSession(session!, active)).ToArray();
     }
 
-    internal async Task<bool> IsChildSessionAsync(string sessionId, CancellationToken cancellationToken)
+    internal async Task<(string? Directory, bool IsChild)> ReadSessionScopeAsync(string sessionId, CancellationToken cancellationToken)
     {
         try
         {
             var session = await ReadDataAsync<NativeSession>("/api/session/" + Uri.EscapeDataString(sessionId), cancellationToken);
             if (!IsValidSession(session))
                 throw new JsonException("OpenCode returned an invalid session.");
-            return session.ParentId is not null;
+            return (session.Location.Directory, session.ParentId is not null);
         }
-        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { return false; }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { return (null, false); }
     }
 
     internal async Task<SessionEntry> CreateWorkspaceSessionAsync(string directory, CancellationToken cancellationToken)
@@ -164,7 +165,7 @@ internal sealed class OpenCodeAdapter(HttpClient http)
             return null;
         }
 
-        var location = "?location%5Bdirectory%5D=" + Uri.EscapeDataString(session.Location.Directory);
+        var location = LocationQuery(session.Location.Directory);
         var modelsTask = ReadDataAsync<NativeModel[]>("/api/model" + location, cancellationToken);
         var agentsTask = ReadDataAsync<NativeAgent[]>("/api/agent" + location, cancellationToken);
         var defaultModelTask = session.Model is null
@@ -417,7 +418,8 @@ internal sealed record SessionEntry(
     string Status,
     ModelSelection? Model = null,
     string? Agent = null,
-    string? ParentId = null);
+    string? ParentId = null,
+    IReadOnlyList<ComposerCompletionRule>? CompletionRules = null);
 internal sealed record ToolInvocation(string Id, string Name, string Status, string Input, string Output);
 internal sealed record ChatMessage(string Id, string Role, string Text, ToolInvocation[]? Tools = null, string? Kind = null, TokenUsage? Usage = null, ChatImage[]? Images = null);
 internal sealed record ChatImage(string Name, string Mime, string Url);

@@ -48,6 +48,7 @@ public sealed class SubagentSessionTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        builder.Services.AddSingleton<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
         await using var app = builder.Build();
         app.MapSessionActionEndpoints();
         await app.StartAsync(TestContext.Current.CancellationToken);
@@ -81,6 +82,7 @@ public sealed class SubagentSessionTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton(new OpenCodeAdapter(openCode));
+        builder.Services.AddSingleton<ISessionComposerProvider>(services => services.GetRequiredService<OpenCodeAdapter>());
         await using var app = builder.Build();
         app.MapSessionActionEndpoints();
         await app.StartAsync(TestContext.Current.CancellationToken);

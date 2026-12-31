@@ -72,8 +72,9 @@ The local session API uses these actions:
 
 - `GET /sessions/{sessionId}/messages?cursor=...` loads an older page of transcript messages. The session WebSocket snapshot contains only the newest page and its opaque older-message cursor; the browser requests more history when the operator scrolls back.
 - `GET /sessions/{sessionId}/composer-options` reads the available models and primary agents for that session's working directory. `GET /sessions/{sessionId}/context` reads current context-window and cache usage when supported by OpenCode.
+- `GET /sessions/{sessionId}/composer-suggestions?trigger=...` loads suggestions for a trigger advertised in the selected session's `completionRules`. In OpenCode sessions, `/` completes session commands and `@` completes inline skills. Choosing a suggestion inserts it into the draft without sending.
 - `POST /sessions/{sessionId}/model` with `{"id":"...","providerId":"...","variant":"..."}` and `POST /sessions/{sessionId}/agent` with `{"agent":"..."}` update the session's persistent model, thinking variant, and agent selections.
-- `POST /sessions/{sessionId}/prompt` with `{"text":"..."}` continues that existing session.
+- `POST /sessions/{sessionId}/prompt` with `{"text":"..."}` continues that existing session. The host resolves known commands and skill mentions through the owning harness; unmatched text remains a normal prompt.
 - `POST /sessions/{sessionId}/interrupt` interrupts an active run.
 - `POST /sessions/{sessionId}/permission/{requestId}/reply` with `{"reply":"once"}`, `{"reply":"always"}`, or `{"reply":"reject"}` answers a permission request.
 - `POST /sessions/{sessionId}/question/{requestId}/reply` with `{"answer":{"fieldKey":"value"}}` submits a form. Multiselect fields use arrays of strings. Devkit Remote translates this to the OpenCode service version discovered on the host.

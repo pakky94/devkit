@@ -20,6 +20,20 @@ export interface SessionEntry {
   model?: ModelSelection | null;
   agent?: string | null;
   parentId?: string | null;
+  completionRules?: ComposerCompletionRule[] | null;
+}
+
+export interface ComposerCompletionRule {
+  trigger: string;
+  position: 'start' | 'word';
+  suffix: string;
+}
+
+export interface ComposerSuggestion {
+  name: string;
+  insertText: string;
+  kind: string;
+  description?: string | null;
 }
 
 export interface ModelSelection {
